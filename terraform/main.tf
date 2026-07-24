@@ -55,6 +55,6 @@ resource "local_file" "k8s_file" {
 }
 
 resource "local_file" "var_file" {
-  source   = "../ansible/inventory/sample/group_vars/all.yml"
-  filename = "../ansible/inventory/my-cluster/group_vars/all.yml"
+  source   = "../ansible/k3s/inventory/sample/group_vars/all.yml"
+  filename = "../ansible/k3s/inventory/my-cluster/group_vars/all.yml"
 }

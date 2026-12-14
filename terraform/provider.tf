@@ -1,8 +1,16 @@
 terraform {
+  required_version = ">= 1.12"
+
   required_providers {
     proxmox = {
-      source  = "telmate/proxmox"
-      version = ">=2.8.0"
+      source = "telmate/proxmox"
+      # Telmate has not cut a stable 3.x release; 2.9.x does not work with
+      # Proxmox VE 9. Pin the release candidate exactly and bump deliberately.
+      version = "= 3.0.2-rc10"
+    }
+    local = {
+      source  = "hashicorp/local"
+      version = "~> 2.9"
     }
   }
 }

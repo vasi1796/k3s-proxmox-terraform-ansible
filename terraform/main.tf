@@ -7,15 +7,34 @@ resource "proxmox_vm_qemu" "proxmox_vm_master" {
   agent       = 1
   scsihw      = "virtio-scsi-pci"
   memory      = var.num_k3s_masters_mem
-  cores       = 1
+  cpu {
+    cores = 1
+  }
 
   ipconfig0 = "ip=${var.master_ips[count.index]}/${var.networkrange},gw=${var.gateway}"
 
+  # Keep the running state and the serial console that cloud images expect,
+  # so telmate 3.x does not plan to stop the VM or drop serial0. Never let an
+  # apply reboot a node on its own.
+  power_state        = "running"
+  automatic_reboot   = false
+  start_at_node_boot = true
+
+  serial {
+    id   = 0
+    type = "socket"
+  }
+
   lifecycle {
+    # clone/full_clone only matter at creation and are not recorded on
+    # import, so without these a provider upgrade + re-import forces
+    # replacement of every VM.
     ignore_changes = [
+      clone,
+      full_clone,
       ciuser,
       sshkeys,
-      disk,
+      disks,
       network
     ]
   }
@@ -31,15 +50,34 @@ resource "proxmox_vm_qemu" "proxmox_vm_workers" {
   agent       = 1
   scsihw      = "virtio-scsi-pci"
   memory      = var.num_k3s_nodes_mem
-  cores       = 1
+  cpu {
+    cores = 1
+  }
 
   ipconfig0 = "ip=${var.worker_ips[count.index]}/${var.networkrange},gw=${var.gateway}"
 
+  # Keep the running state and the serial console that cloud images expect,
+  # so telmate 3.x does not plan to stop the VM or drop serial0. Never let an
+  # apply reboot a node on its own.
+  power_state        = "running"
+  automatic_reboot   = false
+  start_at_node_boot = true
+
+  serial {
+    id   = 0
+    type = "socket"
+  }
+
   lifecycle {
+    # clone/full_clone only matter at creation and are not recorded on
+    # import, so without these a provider upgrade + re-import forces
+    # replacement of every VM.
     ignore_changes = [
+      clone,
+      full_clone,
       ciuser,
       sshkeys,
-      disk,
+      disks,
       network
     ]
   }

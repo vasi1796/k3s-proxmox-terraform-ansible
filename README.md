@@ -13,7 +13,7 @@ This is based on the great work that <https://github.com/itwars> done with Ansib
 This setup is relaying on cloud-init images.
 
 Using cloud-init image save us a lot of time and it's work great!
-I use ubuntu focal image, you can use whatever distro you like.
+I use the Ubuntu 24.04 (noble) image, you can use whatever distro you like.
 
 to configure the cloud-init image you will need to connect to a Linux server and run the following:
 
@@ -28,39 +28,39 @@ you can browse to <https://cloud-images.ubuntu.com> and select any other version
 for Debian, got to <https://cloud.debian.org/images/cloud/>.
 
 ```bash
-wget https://cloud-images.ubuntu.com/focal/current/focal-server-cloudimg-amd64.img
+wget https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
 ```
 
 update the image and install Proxmox agent - this is a must if we want terraform to work properly.
 it can take a minute to add the package to the image.
 
 ```bash
-virt-customize focal-server-cloudimg-amd64.img --install qemu-guest-agent
+virt-customize noble-server-cloudimg-amd64.img --install qemu-guest-agent
 ```
 
 now that we have the image, we need to move it to the Proxmox server.
 we can do that by using `scp`
 
 ```bash
-scp focal-server-cloudimg-amd64.img Proxmox_username@Proxmox_host:/path_on_Proxmox/focal-server-cloudimg-amd64.img
+scp noble-server-cloudimg-amd64.img Proxmox_username@Proxmox_host:/path_on_Proxmox/noble-server-cloudimg-amd64.img
 ```
 
 so now we should have the image configured and on our Proxmox server. let's start creating the VM
 
 ```bash
-qm create 9000 --name "ubuntu-focal-cloudinit-template" --memory 2048 --net0 virtio,bridge=vmbr0
+qm create 9000 --name "ubuntu-noble-cloudinit-template" --memory 2048 --net0 virtio,bridge=vmbr0
 ```
 
 For ubuntu images, rename the image suffix
 
 ```bash
-mv focal-server-cloudimg-amd64.img focal-server-cloudimg-amd64.qcow2
+mv noble-server-cloudimg-amd64.img noble-server-cloudimg-amd64.qcow2
 ```
 
 Import the disk to the VM
 
 ```bash
-qm importdisk 9000 focal-server-cloudimg-amd64.qcow2 local-lvm
+qm importdisk 9000 noble-server-cloudimg-amd64.qcow2 local-lvm
 ```
 
 Configure the VM to use the new image

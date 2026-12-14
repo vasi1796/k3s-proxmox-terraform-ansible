@@ -61,13 +61,13 @@ Kubernetes only supports upgrading one minor version at a time. Use the latest p
 For each step:
 
 1. Set `k3s_version` in `ansible/k3s/inventory/my-cluster/group_vars/all.yml`.
-2. Run `ansible-playbook site.yml`. Run it unlimited: the agent play reads the join token that the master play sets, so `--limit node` alone fails. The roles restart k3s on every node, so expect a short blip in workloads at each step.
+2. Run `ansible-playbook site.yml -e '{"argocd": false}'`. Turning Argo CD off keeps v3.6.6 from being applied before k3s reaches 1.34. Pass it as JSON so it stays a boolean. Run the playbook unlimited: the agent play reads the join token that the master play sets, so `--limit node` alone fails. The roles restart k3s on every node, so expect a short blip in workloads at each step.
 3. Check that `kubectl get nodes` shows every node `Ready` on the new version before the next step.
 
 Watch for these along the way:
 
 - **Traefik v3.** Newer k3s releases bundle Traefik v3, which removed the `traefik.containo.us` CRDs. Merge the app repo's change that moves `k8s/init-services/traefik_config.yml` to `traefik.io/v1alpha1` *before* crossing that boundary, or the HTTPS redirect stops working.
-- **Argo CD.** v3.6.6 (pinned here) is tested on Kubernetes 1.34–1.37. Leave the running Argo CD alone until k3s is on 1.34 or newer. Then re-run the playbook's localhost play, or apply the v3.6.6 manifest server-side.
+- **Argo CD.** v3.6.6 (pinned here) is tested on Kubernetes 1.34–1.37. Leave the running Argo CD alone until k3s is on 1.34 or newer. Then re-run the playbook without the `argocd` override. The install task is now idempotent; before, it failed on re-runs at `kubectl create namespace`.
 - **Ongoing upgrades.** For future upgrades, consider Rancher's `system-upgrade-controller` instead of re-running the playbook.
 
 ## 4. Optional follow-ups

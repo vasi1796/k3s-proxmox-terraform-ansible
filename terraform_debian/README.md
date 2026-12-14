@@ -2,15 +2,17 @@
 ## Requirements
 
 | Name | Version |
-|------|---------|
-| <a name="requirement_proxmox"></a> [proxmox](#requirement\_proxmox) | >=2.9.14 |
+| ---- | ------- |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.12 |
+| <a name="requirement_local"></a> [local](#requirement\_local) | ~> 2.9 |
+| <a name="requirement_proxmox"></a> [proxmox](#requirement\_proxmox) | = 3.0.2-rc10 |
 
 ## Providers
 
 | Name | Version |
-|------|---------|
-| <a name="provider_local"></a> [local](#provider\_local) | 2.5.3 |
-| <a name="provider_proxmox"></a> [proxmox](#provider\_proxmox) | 2.9.14 |
+| ---- | ------- |
+| <a name="provider_local"></a> [local](#provider\_local) | 2.9.1 |
+| <a name="provider_proxmox"></a> [proxmox](#provider\_proxmox) | 3.0.2-rc10 |
 
 ## Modules
 
@@ -19,15 +21,15 @@ No modules.
 ## Resources
 
 | Name | Type |
-|------|------|
+| ---- | ---- |
 | [local_file.debian_vms_file](https://registry.terraform.io/providers/hashicorp/local/latest/docs/resources/file) | resource |
 | [local_file.var_file](https://registry.terraform.io/providers/hashicorp/local/latest/docs/resources/file) | resource |
-| [proxmox_vm_qemu.proxmox_debian_server](https://registry.terraform.io/providers/telmate/proxmox/latest/docs/resources/vm_qemu) | resource |
+| [proxmox_vm_qemu.proxmox_debian_server](https://registry.terraform.io/providers/telmate/proxmox/3.0.2-rc10/docs/resources/vm_qemu) | resource |
 
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
+| ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_gateway"></a> [gateway](#input\_gateway) | n/a | `string` | `"192.168.1.1"` | no |
 | <a name="input_networkrange"></a> [networkrange](#input\_networkrange) | n/a | `number` | `24` | no |
 | <a name="input_num_servers"></a> [num\_servers](#input\_num\_servers) | n/a | `number` | `1` | no |
@@ -44,6 +46,6 @@ No modules.
 ## Outputs
 
 | Name | Description |
-|------|-------------|
+| ---- | ----------- |
 | <a name="output_Server-IPS"></a> [Server-IPS](#output\_Server-IPS) | n/a |
 <!-- END_TF_DOCS -->

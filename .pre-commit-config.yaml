@@ -1,13 +1,19 @@
 ---
-files: ^terraform/
+files: ^terraform(_debian)?/
 repos:
   - repo: https://github.com/terraform-docs/terraform-docs
-    rev: "v0.16.0"
+    rev: "v0.25.1"
     hooks:
       - id: terraform-docs-go
+        name: terraform-docs (terraform)
         args: ["markdown", "table", "terraform"]
+        files: ^terraform/
+      - id: terraform-docs-go
+        name: terraform-docs (terraform_debian)
+        args: ["markdown", "table", "terraform_debian"]
+        files: ^terraform_debian/
   - repo: https://github.com/antonbabenko/pre-commit-terraform
-    rev: v1.64.0 # Get the latest from: https://github.com/antonbabenko/pre-commit-terraform/releases
+    rev: v1.110.0  # https://github.com/antonbabenko/pre-commit-terraform/releases
     hooks:
       - id: terraform_fmt
       - id: terraform_validate

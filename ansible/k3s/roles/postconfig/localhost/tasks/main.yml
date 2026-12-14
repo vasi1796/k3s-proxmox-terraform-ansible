@@ -16,50 +16,72 @@
     path: ~/.kube/config
     mode: "600"
 
-- name: check if helm is installed /usr/local/bin/helm
-  stat:
-    path: $HOME/.config/helm/repositories.yaml
+- name: Check whether helm is already installed
+  command: helm version --short
   register: helm_check
+  changed_when: false
+  failed_when: false
 
-- name: Download get-helm-3
+- name: Download the pinned get-helm-4 installer
   get_url:
-    url: https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3
-    dest: ~/get-helm-3.sh
+    url: https://raw.githubusercontent.com/helm/helm/{{ helm_version }}/scripts/get-helm-4
+    dest: ~/get-helm-4.sh
     mode: "700"
-  when: not helm_check.stat.exists
+  when: helm_check.rc != 0
 
-- name: install helm if not exist
-  command: >-
-    ~/get-helm-3.sh
-  when: not helm_check.stat.exists
+- name: Install helm if not present at {{ helm_version }}
+  command: ~/get-helm-4.sh
+  environment:
+    DESIRED_VERSION: "{{ helm_version }}"
+  when: helm_check.rc != 0
   changed_when: true
 
-- name: Install metallb
-  shell: |
-    kubectl apply -f https://raw.githubusercontent.com/metallb/metallb/{{ metallb_version }}/manifests/namespace.yaml
-    kubectl apply -f https://raw.githubusercontent.com/metallb/metallb/{{ metallb_version }}/manifests/metallb.yaml
+# MetalLB >= 0.13 is configured through CRDs; the old ConfigMap is ignored.
+- name: Install metallb {{ metallb_version }}
+  command: >-
+    kubectl apply -f
+    https://raw.githubusercontent.com/metallb/metallb/{{ metallb_version }}/config/manifests/metallb-native.yaml
+  changed_when: true
   when: metallb
 
-- name: configure metallb range
+- name: Wait for the metallb webhook to be ready
+  command: >-
+    kubectl -n metallb-system wait --for=condition=Available
+    deployment/controller --timeout=180s
+  changed_when: false
+  when: metallb
+
+- name: Configure metallb address pool
   shell: |
     cat <<EOF | kubectl apply -f -
-    apiVersion: v1
-    kind: ConfigMap
+    apiVersion: metallb.io/v1beta1
+    kind: IPAddressPool
     metadata:
+      name: default
       namespace: metallb-system
-      name: config
-    data:
-      config: |
-        address-pools:
-        - name: default
-          protocol: layer2
-          addresses:
-          - {{ metallb_range }}
+    spec:
+      addresses:
+        - {{ metallb_range }}
+    ---
+    apiVersion: metallb.io/v1beta1
+    kind: L2Advertisement
+    metadata:
+      name: default
+      namespace: metallb-system
+    spec:
+      ipAddressPools:
+        - default
+    EOF
+  changed_when: true
   when: metallb
 
-- name: Install argocd
+# Argo CD 3.x CRDs exceed the client-side apply annotation limit, so use
+# server-side apply. Pinned instead of tracking the moving "stable" branch.
+- name: Install argocd {{ argocd_version }}
   shell: |
-    kubectl create namespace argocd
-    kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+    kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
+    kubectl apply -n argocd --server-side --force-conflicts \
+      -f https://raw.githubusercontent.com/argoproj/argo-cd/{{ argocd_version }}/manifests/install.yaml
     kubectl patch svc argocd-server -n argocd -p '{"spec": {"type": "{{ argocd_service_type }}"}}'
+  changed_when: true
   when: argocd

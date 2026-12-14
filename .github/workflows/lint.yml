@@ -15,15 +15,15 @@ jobs:
 
     steps:
       - name: Check out the codebase.
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python.
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Install lint dependencies.
-        run: pip3 install yamllint ansible-lint ansible
+        run: pip3 install yamllint==1.38.0 ansible-lint==26.11.1 ansible==14.7.0
 
       - name: Run yamllint.
         run: yamllint .
@@ -31,3 +31,31 @@ jobs:
       - name: Run ansible-lint.
         run: ansible-lint -c .ansiblelint.yml
         working-directory: ansible/k3s
+
+  terraform:
+    name: Terraform
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        module: [terraform, terraform_debian]
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v7
+
+      - name: Set up Terraform.
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+
+      - name: Check formatting.
+        run: terraform fmt -check -diff
+
+      - name: Initialise without a backend.
+        run: terraform init -backend=false -input=false
+
+      - name: Validate.
+        run: terraform validate

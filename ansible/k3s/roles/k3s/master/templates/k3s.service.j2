@@ -27,8 +27,8 @@ ExecStartPre=/bin/sh -xc '! /usr/bin/systemctl is-enabled --quiet nm-cloud-setup
 ExecStartPre=-/sbin/modprobe br_netfilter
 ExecStartPre=-/sbin/modprobe overlay
 ExecStart=/usr/local/bin/k3s \
-server \
---write-kubeconfig-mode 644 \
+    server \
 {% if metallb is sameas true %}
---disable servicelb \
+    --disable servicelb \
 {% endif %}
+    {{ extra_server_args | default("") }}

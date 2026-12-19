@@ -12,9 +12,15 @@ variable "pm_password" {
 }
 
 variable "pm_tls_insecure" {
-  description = "Set to true to ignore certificate errors"
+  description = "Compatibility input. TLS certificate verification is mandatory."
   type        = bool
   default     = false
+  nullable    = false
+
+  validation {
+    condition     = !var.pm_tls_insecure
+    error_message = "Remove pm_tls_insecure=true and trust the Proxmox CA on the controller."
+  }
 }
 
 variable "pm_host" {

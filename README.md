@@ -115,9 +115,11 @@ Our terraform file also creates a dynamic host file for Ansible, so we need to c
 cp -R inventory/sample inventory/my-cluster
 ```
 
-Rename the file `terraform/variables.tfvars.sample` to `terraform/variables.tfvars` and update all the vars.
+Create a private `terraform/variables.tfvars` from the [module inputs](terraform/README.md). Keep it outside Git with mode `0600`. Remove any legacy `pm_tls_insecure = true` entry. Both modules require the controller to trust the Proxmox CA and the API hostname to match its certificate. Verify the CA through a trusted channel before installing it. If the provider rejects that certificate, stop and fix trust on the controller.
+
+For existing VMs follow the [upgrade runbook](docs/infra-upgrade-runbook.md) first. The following commands are for a new environment.
 there you can select how many nodes would you like to have on your cluster and configure the name of the base image. its also importent to update the ssh key that is going to be used and proxmox host address.
-to run the Terrafom, you will need to cd into `terraform` and run:
+Run Terraform from the module directory.
 
 ```bash
 cd terraform/
@@ -135,7 +137,9 @@ it should look like this now:
 
 First, update the var file in `inventory/my-cluster/group_vars/all.yml` and update the ```ansible_user``` that you're selected in the cloud-init setup. you can also choose if you wold like to install metallb and argocd. if you are installing metallb, you should also specified an ip range for metallb. 
 
-if you are running multiple clusters in your kubeconfig file, make sure to disable ```copy_kubeconfig```.
+Both Ansible projects verify SSH host keys. Before first contact, verify each host fingerprint using the Proxmox console or another trusted channel. Enrol the verified host keys in the controller’s known hosts file. Review unexpected changes before reconnecting.
+
+The K3s playbook uses a dedicated [controller kubeconfig](#kubeconfig).
 
 after you run the Terrafom file, your file should look like this:
 
@@ -168,11 +172,15 @@ It can a few minutes, but once its done, you should have a k3s cluster up and ru
 
 ### Kubeconfig
 
-The ansible should already copy the file to your ~/.kube/config (if you enable the ```copy_kubeconfig``` in  ```inventory/my-cluster/group_vars/all.yml```), but if you are having issues you can scp and check the status again.
+The server keeps its admin kubeconfig root-only. Run `sudo k3s kubectl get nodes` on the server to check connectivity. Worker services read a root-only join token file. Previously installed units may still contain a token until the worker role is rolled out. Assess any earlier exposure and plan token rotation separately.
 
-```bash
-scp debian@master_ip:~/.kube/config ~/.kube/config
+With `copy_kubeconfig: true` the controller writes `~/.kube/homelab-k3s/config` with mode `0600`. The local add-on tasks target that file. With copying disabled, provision the same file independently before enabling add-ons. A missing or broadly readable file stops the play. Other kubeconfigs are left untouched.
+
+```sh
+kubectl --kubeconfig "$HOME/.kube/homelab-k3s/config" get nodes
 ```
+
+To run the offline access tests, use `ansible-playbook -i localhost, tests/access.yml` at the repository root. In each Terraform module, run `terraform init -backend=false -lockfile=readonly` and `terraform test` in a clean checkout. The tests use mock providers.
 
 ### Argocd
 To get argocd initial password run the following:

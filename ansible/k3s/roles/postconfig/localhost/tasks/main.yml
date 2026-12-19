@@ -1,20 +1,6 @@
 ---
-- name: test kubeconfig path
-  stat:
-    path: ~/.kube/config
-  register: kubeconfig_path
-
-- name: replace host ip address in the kubeconfig
-  replace:
-    path: ~/.kube/config
-    regexp: "https://127.0.0.1:6443"
-    replace: "https://{{ master_ip }}:6443"
-  when: kubeconfig_path and copy_kubeconfig
-
-- name: Change k3s.yaml permissions to 644
-  file:
-    path: ~/.kube/config
-    mode: "600"
+- name: Prepare the dedicated controller kubeconfig
+  ansible.builtin.import_tasks: kubeconfig.yml
 
 - name: Check whether helm is already installed
   command: helm version --short

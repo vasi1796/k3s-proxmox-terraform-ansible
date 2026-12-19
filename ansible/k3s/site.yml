@@ -18,5 +18,10 @@
 
 - hosts: localhost
   connection: local
+  become: false
+  vars:
+    k3s_kubeconfig: "{{ lookup('ansible.builtin.env', 'HOME') }}/.kube/homelab-k3s/config"
+  environment:
+    KUBECONFIG: "{{ k3s_kubeconfig }}"
   roles:
     - role: postconfig/localhost

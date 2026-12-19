@@ -1,12 +1,32 @@
 ---
 
+- name: Create the private agent configuration directory
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Install the join token outside the unit and process arguments
+  ansible.builtin.copy:
+    content: "{{ hostvars[groups['master'][0]].node_token.content | b64decode | trim }}"
+    dest: /etc/rancher/k3s/agent-token
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+
 - name: Copy K3s service file
+  # Previous units contained the join token.
+  diff: false
   template:
     src: "k3s.service.j2"
     dest: "{{ systemd_dir }}/k3s-node.service"
     owner: root
     group: root
-    mode: 0755
+    mode: "0644"
 
 - name: Enable and check K3s service
   systemd:

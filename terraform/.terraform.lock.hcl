@@ -7,6 +7,7 @@ provider "registry.terraform.io/hashicorp/local" {
   hashes = [
     "h1:2mPBju3/AHaofZfLTvCXqsma1/AGC/8uls0kOxE/irw=",
     "h1:OZGJN0LSSat5QIxZPxDXtVr4XpHb2oG7cVKJhSqBFIE=",
+    "h1:bek0XHcE8X713/1PR+sMKZFwLnamznJdYbORghbFRn0=",
     "h1:qGLHCuYSus+uHNnoEL4SuJqOs5yrNOcB7gnuHoVqizo=",
     "zh:25606c7a5e308144fb627f6e31611bb52ff72bb9ae2d27af39673ab1a6b3c1bf",
     "zh:2568c4ef4dab31821f6f7040af0d1a2aa2b9455b8d9cc546598b791b8ada34cd",
@@ -31,6 +32,7 @@ provider "registry.terraform.io/telmate/proxmox" {
     "h1:+LeiO6EJzxBtyNBkhVsPHppuwf8tYcdLtlNsVTlmDyM=",
     "h1:29vtGd5fVXBZ30MG7zqOqJU+kBPk6SPZOPDKT3sq8HY=",
     "h1:XMRlFfI01PogE3ubwZjruEduhWfAIVHt+ylYrcc6ulM=",
+    "h1:bcl71rMzjTmedgSRvNCzNodJLnhdwDrylDNh2HC5LPs=",
     "zh:07bac36b8bc00df21791a2b5391568b235b2d117ff1bec51b3af19b03fed766e",
     "zh:0970846520becaa95743e07671dafb261a49658fef4c0518a63d5279e0b0777c",
     "zh:0be324f583d1106589b727b0afcfba6c30d8695ebd497bfe1cb4d5f10109b3e4",

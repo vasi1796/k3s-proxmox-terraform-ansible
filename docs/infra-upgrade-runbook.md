@@ -1,48 +1,58 @@
 # Infra upgrade runbook (December 2026)
 
-This runbook covers how to roll out the changes from the `chore/infra-updates-2026-12` branch on the live homelab. Nothing in that branch has been applied. Do the steps in this order, and stop at the first surprise.
+## 0. Separate discovery from changes
 
-## 0. Before you start
+The first step is a read-only rehearsal for the K3s module. It works with the legacy local state from Telmate 2.9 and the locked 3.x configuration. That older state can fail to decode under the newer provider. Keep it intact. Do not upgrade providers, remove resources from active state or restore an old state backup over a working file to make a plan pass.
 
-- [ ] Take a Proxmox backup (vzdump) of every k3s VM and the Debian VM.
-- [ ] Snapshot the k3s datastore on the master: `sudo k3s etcd-snapshot save`. If the cluster runs on SQLite, copy `/var/lib/rancher/k3s/server/db/` instead.
-- [ ] Copy `terraform/terraform.tfstate` and `terraform_debian/terraform.tfstate*` somewhere safe.
-- [ ] Refresh your kubeconfig from `/etc/rancher/k3s/k3s.yaml` on the master. The copy on the workstation is currently rejected by the API server.
-- [ ] Use a Proxmox API token with least privilege for Terraform instead of a password.
+Before any later migration, agree a maintenance window, suspend other writers, verify recoverable VM and datastore backups and keep a protected copy of the authoritative state, its lineage and serial, the matching configuration and lock file. Check the controller kubeconfig separately. A rehearsal cannot validate a restore.
 
-## 1. Terraform: move to telmate/proxmox 3.0.2-rc10
+## 1. Rehearse the K3s imports
 
-Provider 3.x cannot decode state written by 2.9.x: `terraform plan` fails with `unsupported attribute "bridge"`. Remove each VM from state and import it again. This changes only Terraform state, never the VMs.
+The helper is intentionally limited to this module's single master and two workers, each with one NIC and one SCSI data disk. First compare the legacy mapping with current Proxmox inventory, including node, VM ID, name, MAC, configured address and disk. Stop if a guest moved, an ID was reused or ownership is uncertain. A configured IP does not establish guest reachability.
+
+Use a trusted checkout, Python 3.10+, a local Docker engine on a Unix socket, and a verified Proxmox CA in PEM format. The API host in the private inputs must match its certificate. Supply only the permissions required to read the guests. Keep inputs and state outside Git. Run from the repository root, replacing the example paths.
 
 ```sh
-cd terraform
-terraform init -upgrade
-
-terraform state rm 'proxmox_vm_qemu.proxmox_vm_master[0]' \
-                   'proxmox_vm_qemu.proxmox_vm_workers[0]' \
-                   'proxmox_vm_qemu.proxmox_vm_workers[1]'
-
-terraform import -var-file=variables.tfvars 'proxmox_vm_qemu.proxmox_vm_master[0]'  prox/qemu/106
-terraform import -var-file=variables.tfvars 'proxmox_vm_qemu.proxmox_vm_workers[0]' prox/qemu/105
-terraform import -var-file=variables.tfvars 'proxmox_vm_qemu.proxmox_vm_workers[1]' prox/qemu/107
-
-terraform plan -var-file=variables.tfvars
+python3 scripts/rehearse_k3s.py \
+  --state /private/k3s/terraform.tfstate \
+  --variables /private/k3s/variables.tfvars \
+  --ca /private/k3s/cluster-ca.pem
 ```
 
-This was rehearsed against a copy of the state and the live Proxmox host. The expected plan is **`0 to destroy`**. The 3 VMs get in-place metadata updates only (description, `power_state`, `define_connection_info`, provider defaults such as `startup_shutdown`), and the 2 generated `local_file`s are rewritten. `automatic_reboot = false` stops an apply from rebooting a node. If the plan shows `must be replaced` or `destroy`, **do not apply**. Restore the state backup and investigate.
+The helper derives [import blocks](https://developer.hashicorp.com/terraform/language/block/import) from validated state addresses. The state stays on the controller. The container receives the blocks on stdin and individual read-only mounts for the module, sample inventory input, private variables and CA. It uses an empty memory-backed directory, no backend, a read-only provider lock file and verified TLS. It runs init, plan and show. The plan and provider logs disappear when the container exits. Docker may cache the pinned Terraform image.
+
+[Terraform's JSON output](https://developer.hashicorp.com/terraform/cli/commands/show) can contain plaintext secrets. The helper processes it in memory, reporting only resource addresses, actions and changed field names. Keep debug logging off and raw plans out of CI.
+
+| Exit | Meaning | Operator action |
+| --- | --- | --- |
+| 1 | Input, trust, provider, identity or plan guard failed | Stop and investigate. Check the local Docker context, CA, API access and locked provider checksums. |
+| 2 | All three mappings matched but one or more VMs would change in place | Stop and review every changed field against current settings, especially power, boot order, cloud-init and node placement. |
+| 0 | All VM imports match and the plan proposes no VM changes | Review the two generated files and prepare a separate state migration proposal. |
+
+**Stop here.** No exit code authorises an apply. A fresh workspace proposes creating both local inventory files. In a real checkout those paths may already contain a different login user or SSH key path. Compare them privately and resolve ownership before permitting any writes. Disk and NIC lifecycle exclusions can also hide drift from an ordinary plan.
+
+This helper cannot promote state. An actual migration needs a separate review of the current lineage and serial, a protected rollback copy, explicit import mappings, an isolated candidate state and a fresh plan against that candidate. Abort if state changed, any mapping is uncertain, a VM would be created, replaced or destroyed, or an update remains unexplained.
 
 ### Debian module
 
-`terraform_debian/` currently has no `terraform.tfstate`, only backups. Before planning it, restore the latest backup to `terraform.tfstate`. Then repeat the same `state rm` and `import` steps for `proxmox_vm_qemu.proxmox_debian_server[0]`, using its `prox/qemu/<vmid>` ID from the backup. Plan, and expect `0 to destroy`.
+Keep the Debian module out of the K3s procedure. A historical backup is insufficient proof of current placement or management. Establish the guest's owner, node, VM ID, disk and network identity and locate authoritative state before proposing any imports separately.
+
+### Offline regression checks
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+The fixtures run in the existing lint job with no live credentials. For a new controller platform, review [platform checksums](https://developer.hashicorp.com/terraform/cli/commands/providers/lock) separately and retain the provider pins.
 
 ## 2. Proxmox VE 8.3 → 9.x
 
-Proxmox VE 8 reached end of life on 31 August 2026. Do this only after step 1, because provider 2.9.x cannot talk to PVE 9.
+Proxmox VE 8 reached end of life on 31 August 2026. Defer these operations until the state migration and the host upgrade have each been separately approved.
 
 1. Update to the latest 8.4: `apt update && apt full-upgrade`.
 2. Run `pve8to9 --full` and fix every warning.
 3. Follow the official "Upgrade from 8 to 9" guide (Debian 12 → 13 repos).
-4. Re-run `terraform plan` in both modules. Expect no changes.
+4. Recheck only reconciled modules against authoritative state. Stop on unexplained drift.
 
 ## 3. k3s v1.30 → v1.37, one minor at a time
 

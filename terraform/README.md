@@ -11,7 +11,6 @@
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_local"></a> [local](#provider\_local) | 2.9.1 |
 | <a name="provider_proxmox"></a> [proxmox](#provider\_proxmox) | 3.0.2-rc10 |
 
 ## Modules
@@ -22,8 +21,6 @@ No modules.
 
 | Name | Type |
 | ---- | ---- |
-| [local_file.k8s_file](https://registry.terraform.io/providers/hashicorp/local/latest/docs/resources/file) | resource |
-| [local_file.var_file](https://registry.terraform.io/providers/hashicorp/local/latest/docs/resources/file) | resource |
 | [proxmox_vm_qemu.proxmox_vm_master](https://registry.terraform.io/providers/telmate/proxmox/3.0.2-rc10/docs/resources/vm_qemu) | resource |
 | [proxmox_vm_qemu.proxmox_vm_workers](https://registry.terraform.io/providers/telmate/proxmox/3.0.2-rc10/docs/resources/vm_qemu) | resource |
 
@@ -32,7 +29,7 @@ No modules.
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_gateway"></a> [gateway](#input\_gateway) | n/a | `string` | `"192.168.1.1"` | no |
-| <a name="input_master_ips"></a> [master\_ips](#input\_master\_ips) | List of ip addresses for master nodes | `any` | n/a | yes |
+| <a name="input_master_ips"></a> [master\_ips](#input\_master\_ips) | List of ip addresses for master nodes | `list(string)` | n/a | yes |
 | <a name="input_networkrange"></a> [networkrange](#input\_networkrange) | n/a | `number` | `24` | no |
 | <a name="input_num_k3s_masters"></a> [num\_k3s\_masters](#input\_num\_k3s\_masters) | n/a | `number` | `1` | no |
 | <a name="input_num_k3s_masters_mem"></a> [num\_k3s\_masters\_mem](#input\_num\_k3s\_masters\_mem) | n/a | `string` | `"4096"` | no |
@@ -43,14 +40,15 @@ No modules.
 | <a name="input_pm_password"></a> [pm\_password](#input\_pm\_password) | The password for the proxmox user | `string` | n/a | yes |
 | <a name="input_pm_tls_insecure"></a> [pm\_tls\_insecure](#input\_pm\_tls\_insecure) | Compatibility input. TLS certificate verification is mandatory. | `bool` | `false` | no |
 | <a name="input_pm_user"></a> [pm\_user](#input\_pm\_user) | The username for the proxmox user | `string` | `"tf_agent@pve"` | no |
-| <a name="input_pvt_key"></a> [pvt\_key](#input\_pvt\_key) | n/a | `any` | n/a | yes |
+| <a name="input_pvt_key"></a> [pvt\_key](#input\_pvt\_key) | Legacy input accepted for compatibility. Select the SSH key in Ansible. | `string` | `null` | no |
 | <a name="input_template_vm_name"></a> [template\_vm\_name](#input\_template\_vm\_name) | n/a | `any` | n/a | yes |
-| <a name="input_worker_ips"></a> [worker\_ips](#input\_worker\_ips) | List of ip addresses for worker nodes | `any` | n/a | yes |
+| <a name="input_worker_ips"></a> [worker\_ips](#input\_worker\_ips) | List of ip addresses for worker nodes | `list(string)` | n/a | yes |
 
 ## Outputs
 
 | Name | Description |
 | ---- | ----------- |
 | <a name="output_Master-IPS"></a> [Master-IPS](#output\_Master-IPS) | n/a |
+| <a name="output_ansible_inventory"></a> [ansible\_inventory](#output\_ansible\_inventory) | Candidate inventory using configured addresses. Render explicitly with terraform output -raw ansible\_inventory. |
 | <a name="output_worker-IPS"></a> [worker-IPS](#output\_worker-IPS) | n/a |
 <!-- END_TF_DOCS -->

@@ -1,12 +1,19 @@
 resource "proxmox_vm_qemu" "proxmox_vm_master" {
-  count       = var.num_k3s_masters
-  name        = "k3s-master-${count.index}"
-  target_node = var.pm_node_name
-  clone       = var.template_vm_name
-  os_type     = "cloud-init"
-  agent       = 1
-  scsihw      = "virtio-scsi-pci"
-  memory      = var.num_k3s_masters_mem
+  count        = var.num_k3s_masters
+  name         = "k3s-master-${count.index}"
+  target_nodes = [var.pm_node_name]
+  clone        = var.template_vm_name
+  description  = ""
+  agent        = 1
+  scsihw       = "virtio-scsi-pci"
+  memory       = var.num_k3s_masters_mem
+  # A zero minimum disables the balloon device. Keep fixed RAM and the device.
+  balloon   = var.num_k3s_masters_mem
+  ciupgrade = true
+
+  # The provider reads an unset boot order as one block of defaults.
+  startup_shutdown {}
+
   cpu {
     cores = 1
   }
@@ -42,14 +49,21 @@ resource "proxmox_vm_qemu" "proxmox_vm_master" {
 }
 
 resource "proxmox_vm_qemu" "proxmox_vm_workers" {
-  count       = var.num_k3s_nodes
-  name        = "k3s-worker-${count.index}"
-  target_node = var.pm_node_name
-  clone       = var.template_vm_name
-  os_type     = "cloud-init"
-  agent       = 1
-  scsihw      = "virtio-scsi-pci"
-  memory      = var.num_k3s_nodes_mem
+  count        = var.num_k3s_nodes
+  name         = "k3s-worker-${count.index}"
+  target_nodes = [var.pm_node_name]
+  clone        = var.template_vm_name
+  description  = ""
+  agent        = 1
+  scsihw       = "virtio-scsi-pci"
+  memory       = var.num_k3s_nodes_mem
+  # A zero minimum disables the balloon device. Keep fixed RAM and the device.
+  balloon   = var.num_k3s_nodes_mem
+  ciupgrade = true
+
+  # The provider reads an unset boot order as one block of defaults.
+  startup_shutdown {}
+
   cpu {
     cores = 1
   }
@@ -84,15 +98,17 @@ resource "proxmox_vm_qemu" "proxmox_vm_workers" {
 
 }
 
-resource "local_file" "k8s_file" {
-  content = templatefile("./templates/k8s.tpl", {
-    k3s_master_ip = join("\n", [for instance in proxmox_vm_qemu.proxmox_vm_master : join("", [instance.default_ipv4_address, " ansible_ssh_private_key_file=", var.pvt_key])])
-    k3s_node_ip   = join("\n", [for instance in proxmox_vm_qemu.proxmox_vm_workers : join("", [instance.default_ipv4_address, " ansible_ssh_private_key_file=", var.pvt_key])])
-  })
-  filename = "../ansible/k3s/inventory/my-cluster/hosts.ini"
+# Retire earlier state bindings without deleting the operator's inventory.
+removed {
+  from = local_file.k8s_file
+  lifecycle {
+    destroy = false
+  }
 }
 
-resource "local_file" "var_file" {
-  source   = "../ansible/k3s/inventory/sample/group_vars/all.yml"
-  filename = "../ansible/k3s/inventory/my-cluster/group_vars/all.yml"
+removed {
+  from = local_file.var_file
+  lifecycle {
+    destroy = false
+  }
 }

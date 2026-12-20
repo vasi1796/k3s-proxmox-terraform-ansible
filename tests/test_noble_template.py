@@ -12,6 +12,18 @@ from scripts import noble_template as builder
 
 
 class ImageTests(unittest.TestCase):
+    def test_debian_uses_only_its_pinned_guest_agent(self):
+        def check_iso(*cmd):
+            config = json.loads(cmd[-3].read_text().split("\n", 1)[1])
+            self.assertEqual(cmd[-1].name, "agent.deb")
+            self.assertIn("dpkg -i /run/bootstrap/agent.deb", config["runcmd"][0][-1])
+            self.assertNotIn("liburing", config["runcmd"][0][-1])
+            self.assertIn("trixie-builder", cmd[-2].read_text())
+        with tempfile.TemporaryDirectory() as folder, patch.object(builder, "run", side_effect=check_iso):
+            builder.seed(Path(folder), Path(folder) / "seed.iso", "trixie")
+            with self.assertRaisesRegex(SystemExit, "trixie.img"):
+                builder.verify(Path(folder), "trixie")
+
     def test_bad_digest_and_missing_or_linked_file(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
@@ -53,7 +65,7 @@ class PilotTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.args = SimpleNamespace(node="example", storage="pool", iso_storage="local", vmid=811,
+        self.args = SimpleNamespace(node="example", storage="pool", iso_storage="local", vmid=811, distro="noble",
                                     clones=[812, 813], ram=768, reserve=1024, wait=30,
                                     folder=Path(directory.name))
         self.api = {
@@ -139,6 +151,16 @@ class PilotTests(unittest.TestCase):
              patch.object(builder.subprocess, "run", return_value=SimpleNamespace(returncode=0)), \
              patch("builtins.print"):
             builder.build(self.args)
+
+    def test_debian_build_uses_the_matching_disk_and_checks_every_boot(self):
+        self.args.distro = "trixie"
+        self.simulate()
+        create, = [cmd for cmd in self.log if cmd[1] == "create"]
+        self.assertTrue(create[create.index("--scsi0") + 1].endswith("/trixie.img"))
+        self.assertTrue(create[create.index("--name") + 1].startswith("trixie-"))
+        checked = [cmd[3] for cmd in self.log if cmd[1] == "guest" and
+                   'test "$VERSION_CODENAME" = trixie' in cmd[-1]]
+        self.assertEqual(checked, [811, 812, 813])
 
     def test_two_sequential_clones_only(self):
         self.simulate()

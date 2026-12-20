@@ -35,6 +35,13 @@ jobs:
         run: ansible-lint -c .ansiblelint.yml
         working-directory: ansible/k3s
 
+      - name: Check the dev VM playbook without connecting to a guest
+        working-directory: ansible/dev
+        run: |
+          ansible-config dump | grep '^HOST_KEY_CHECKING.* = True$'
+          ansible-playbook --syntax-check -i devbox, site.yml
+          ansible-lint --offline site.yml
+
       - name: Check SSH verification and controller access offline
         run: |
           for project in ansible/k3s ansible/debian; do
@@ -47,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        module: [terraform, terraform_debian]
+        module: [terraform, terraform_debian, terraform_dev]
     defaults:
       run:
         working-directory: ${{ matrix.module }}
@@ -70,5 +77,5 @@ jobs:
       - name: Validate.
         run: terraform validate
 
-      - name: Test TLS policy with mock providers
+      - name: Test provisioning policies with mock providers
         run: terraform test

@@ -1,4 +1,4 @@
-"""Prepare a pinned Noble image and prove it with two isolated Proxmox clones."""
+"""Prepare a pinned cloud image and prove it with two isolated Proxmox clones."""
 
 import argparse
 import hashlib
@@ -16,6 +16,7 @@ import time
 
 
 RELEASE = "20261213"
+TRIXIE_BUILD = "20261217-2695"
 POOL = "https://archive.ubuntu.com/ubuntu/pool/"
 # Reviewed against Ubuntu's signed cloud image and archive indices. See docs/noble-template.md.
 SOURCES = {
@@ -29,6 +30,18 @@ SOURCES = {
         POOL + "universe/q/qemu/qemu-guest-agent_8.2.2+ds-0ubuntu1.20_amd64.deb",
         "75d80869997ee7dbaed34778de506eee3ae25875088f9ac67eaac113b01f9db2"),
 }
+TRIXIE_SOURCES = {
+    "trixie.img": (
+        f"https://cloud.debian.org/images/cloud/trixie/{TRIXIE_BUILD}/debian-13-generic-amd64-{TRIXIE_BUILD}.qcow2",
+        "92a8719093c4412930e76414d0a45cda31015dad9a655654a7b30e5aa59ac745"),
+    "agent.deb": (
+        "https://deb.debian.org/debian/pool/main/q/qemu/qemu-guest-agent_10.0.13+ds-0+deb13u1_amd64.deb",
+        "7d7d6be6a52d6ea21eabdb78f686e4bb886f933171d33f5f3cf3cf2390343abd"),
+}
+
+
+def sources(distro):
+    return {"noble": SOURCES, "trixie": TRIXIE_SOURCES}[distro]
 
 
 def require(ok, message):
@@ -44,30 +57,31 @@ def run(*cmd, timeout=120):
     return result.stdout.strip()
 
 
-def verify(folder):
-    for name, (_, digest) in SOURCES.items():
+def verify(folder, distro="noble"):
+    for name, (_, digest) in sources(distro).items():
         file = folder / name
         require(file.is_file() and not file.is_symlink(), f"Missing regular file {name}")
         with file.open("rb") as src:
             require(hashlib.file_digest(src, "sha256").hexdigest() == digest, f"Wrong digest for {name}")
 
 
-def fetch(folder):
+def fetch(folder, distro):
     folder.mkdir(mode=0o700)
-    for name, (url, _) in SOURCES.items():
+    for name, (url, _) in sources(distro).items():
         run("curl", "-qfsSL", "--proto", "=https", "--proto-redir", "=https",
             "--retry", 2, "--connect-timeout", 15, "-o", folder / name, url, timeout=900)
-    verify(folder)
+    verify(folder, distro)
     print("All downloaded artefacts match the pinned SHA-256 digests.")
 
 
-def seed(folder, iso):
-    # Cloud-init consumes the same offline ISO that carries the two packages.
-    install = """set -eu
+def seed(folder, iso, distro="noble"):
+    # Debian already includes liburing. Only include packages checked for this image.
+    packages = [name for name in sources(distro) if name.endswith(".deb")]
+    install = f"""set -eu
 mkdir -p /run/bootstrap
 mount -o ro,nodev,nosuid,noexec /dev/disk/by-label/cidata /run/bootstrap
 trap 'umount /run/bootstrap' EXIT
-dpkg -i /run/bootstrap/liburing.deb /run/bootstrap/agent.deb
+dpkg -i {' '.join('/run/bootstrap/' + name for name in packages)}
 systemctl start qemu-guest-agent
 """
     # Noble requires a non-empty key type list. Let cloud-init use its defaults
@@ -77,9 +91,9 @@ systemctl start qemu-guest-agent
     with tempfile.TemporaryDirectory(dir=folder) as directory:
         root = Path(directory)
         (root / "user-data").write_text("#cloud-config\n" + json.dumps(config) + "\n")
-        (root / "meta-data").write_text("instance-id: noble-builder\nlocal-hostname: noble-builder\n")
+        (root / "meta-data").write_text(f"instance-id: {distro}-builder\nlocal-hostname: {distro}-builder\n")
         run("genisoimage", "-quiet", "-o", iso, "-volid", "cidata", "-joliet", "-rock",
-            root / "user-data", root / "meta-data", folder / "liburing.deb", folder / "agent.deb")
+            root / "user-data", root / "meta-data", *(folder / name for name in packages))
 
 
 def api(path):
@@ -153,11 +167,11 @@ def boot(args, vmid, name):
         raise SystemExit(f"Guest agent deadline exceeded on {vmid}")
     owned(args.node, vmid, name)
     guest(vmid, "cloud-init status --wait >/dev/null", "cloud-init status")
-    guest(vmid, """test "$(cloud-id)" = nocloud
+    guest(vmid, f"""test "$(cloud-id)" = nocloud
 systemctl is-active --quiet qemu-guest-agent
 test "$(ls /sys/class/net)" = lo
 . /etc/os-release
-test "$VERSION_CODENAME" = noble
+test "$VERSION_CODENAME" = {args.distro}
 """)
 
 
@@ -187,26 +201,27 @@ done
     return values[1:]
 
 
-def check_staging(folder):
+def check_staging(folder, distro):
     mode = folder.stat()
     require(os.geteuid() == 0 and mode.st_uid == 0 and not stat.S_IMODE(mode.st_mode) & 0o077,
             "Use a private root-owned staging directory")
-    verify(folder)
+    verify(folder, distro)
 
 
 def build(args):
-    check_staging(args.folder)
+    check_staging(args.folder, args.distro)
     preflight(args)
     suffix = secrets.token_hex(6)
-    name = f"noble-{RELEASE}-{suffix}"
+    release = {"trixie": TRIXIE_BUILD, "noble": RELEASE}[args.distro]
+    name = f"{args.distro}-{release}-{suffix}"
     label = f"{args.iso_storage}:iso/{name}.iso"
     iso = Path(run("pvesm", "path", label))
     require(iso.is_absolute() and iso.name == name + ".iso" and not os.path.lexists(iso),
             "Invalid or occupied ISO path")
-    seed(args.folder, iso)
+    seed(args.folder, iso, args.distro)
     print(f"Creating isolated guest {args.vmid} as {name}", flush=True)
     run("qm", "create", args.vmid, "--name", name, "--memory", args.ram, "--cores", 1,
-        "--scsihw", "virtio-scsi-pci", "--scsi0", f"{args.storage}:0,import-from={args.folder}/noble.img",
+        "--scsihw", "virtio-scsi-pci", "--scsi0", f"{args.storage}:0,import-from={args.folder}/{args.distro}.img",
         "--ide2", f"{label},media=cdrom", "--boot", "order=scsi0", "--serial0", "socket",
         "--vga", "serial0", "--agent", "enabled=1", "--onboot", 0, timeout=900)
     boot(args, args.vmid, name)
@@ -234,6 +249,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     for action in ("fetch", "check", "preflight", "build"):
         cmd = commands.add_parser(action)
+        cmd.add_argument("--distro", choices=["noble", "trixie"], default="noble")
         cmd.add_argument("folder", type=Path)
         if action in ("preflight", "build"):
             for key in ("node", "storage", "iso-storage"):
@@ -253,9 +269,9 @@ def main():
             preflight(args)
             print("Read-only node, ID, storage and RAM checks passed.")
         elif args.command == "fetch":
-            fetch(args.folder)
+            fetch(args.folder, args.distro)
         else:
-            verify(args.folder)
+            verify(args.folder, args.distro)
             print("All pinned digests match.")
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
         sys.exit(f"Stopped ({type(exc).__name__}). Check tools, local paths and guest status.")

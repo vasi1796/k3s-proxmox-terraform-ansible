@@ -1,0 +1,144 @@
+---
+- name: Prepare one dedicated personal development VM
+  hosts: devbox
+  remote_user: debian
+  gather_facts: true
+  any_errors_fatal: true
+  vars:
+    mise_version: "2026.12.14"
+    mise_checksum: sha256:84f22ab67d913ff12e98d6275c0a5aa4d11bcfa6cd2e55deda364982575c336a
+  pre_tasks:
+    - name: Check the operator, platform and explicitly expected guest before changing it
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - ansible_facts['user_id'] == 'debian'
+          - ansible_facts['hostname'] == expected_hostname
+          - ansible_facts['distribution'] == 'Debian'
+          - ansible_facts['distribution_major_version'] == '13'
+          - ansible_facts['architecture'] == 'x86_64'
+          - ansible_facts['virtualization_role'] == 'guest'
+          - ansible_facts['virtualization_type'] in ['kvm', 'qemu']
+    - name: Discover local groups and accounts
+      ansible.builtin.getent:
+        database: "{{ item }}"
+      loop: [passwd, group]
+    - name: Refuse to repurpose an existing privileged or unexpected account
+      ansible.builtin.assert:
+        that:
+          - >-
+            item not in ansible_facts.getent_passwd or
+            (ansible_facts.getent_passwd[item][4] == '/home/' + item
+            and (ansible_facts.getent_passwd[item][1] | int) >= 1000)
+          - "item not in (ansible_facts.getent_group.get('sudo', ['', '', ''])[2] | split(','))"
+          - "item not in (ansible_facts.getent_group.get('docker', ['', '', ''])[2] | split(','))"
+      loop: [dev, infra]
+  tasks:
+    - name: Configure the OS without copying credentials
+      become: true
+      block:
+        - name: Create separate locked accounts for development and infrastructure
+          ansible.builtin.user:
+            name: "{{ item }}"
+            create_home: true
+            home: "/home/{{ item }}"
+            shell: /bin/bash
+            password_lock: true
+          loop: [dev, infra]
+
+        - name: Keep the two home directories private
+          ansible.builtin.file:
+            path: "/home/{{ item }}"
+            owner: "{{ item }}"
+            state: directory
+            mode: '0700'
+          loop: [dev, infra]
+
+        - name: Install CLI prerequisites without recommended desktop components
+          ansible.builtin.apt:
+            name: [acl, ca-certificates, curl, dbus-user-session, git, gh, jq, openssh-client, python3, unzip, xz-utils]
+            state: present
+            update_cache: true
+            cache_valid_time: 3600
+            install_recommends: false
+
+        - name: Trust only the reviewed Rex archive key for this repository
+          ansible.builtin.get_url:
+            url: https://pkgs.superlogical.com/rex/keys/rex-archive-keyring.gpg
+            dest: /usr/share/keyrings/rex-archive-keyring.gpg
+            checksum: sha256:07a92e758ac2fc189efa17c24bf3df70d75e4216f6c262283a5c812377deb83e
+            mode: '0644'
+
+        - name: Select Superlogical Rex and block unrelated packages with the same name
+          ansible.builtin.copy:
+            dest: /etc/apt/preferences.d/rex
+            mode: '0644'
+            content: |
+              Package: rex
+              Pin: origin pkgs.superlogical.com
+              Pin-Priority: 990
+
+              Package: rex
+              Pin: release *
+              Pin-Priority: -1
+
+        - name: Add the stable Rex source
+          ansible.builtin.copy:
+            dest: /etc/apt/sources.list.d/rex.sources
+            mode: '0644'
+            content: |
+              Types: deb
+              URIs: https://pkgs.superlogical.com/rex/apt
+              Suites: stable
+              Components: main
+              Architectures: amd64
+              Signed-By: /usr/share/keyrings/rex-archive-keyring.gpg
+          register: dev_rex_source
+
+        - name: Install Rex without starting a shared or login server
+          ansible.builtin.apt:
+            name: rex
+            state: present
+            update_cache: "{{ dev_rex_source.changed }}"
+            install_recommends: false
+            policy_rc_d: 101
+
+        - name: Install the pinned mise binary
+          ansible.builtin.get_url:
+            url: "https://github.com/jdx/mise/releases/download/v{{ mise_version }}/mise-v{{ mise_version }}-linux-x64"
+            dest: /usr/local/bin/mise
+            checksum: "{{ mise_checksum }}"
+            mode: '0755'
+
+        - name: Prepare the dev-only working directory
+          ansible.builtin.file:
+            state: directory
+            path: /home/dev/projects
+            owner: dev
+            mode: '0700'
+
+        - name: Look up the development account
+          ansible.builtin.getent:
+            database: passwd
+            key: dev
+
+        - name: Keep the unprivileged user manager available without an active SSH session
+          ansible.builtin.command: loginctl enable-linger dev
+          args:
+            creates: /var/lib/systemd/linger/dev
+
+        - name: Wait for the dev user session bus
+          ansible.builtin.wait_for:
+            path: "/run/user/{{ ansible_facts.getent_passwd.dev[1] }}/bus"
+            timeout: 30
+
+    - name: Start only the personal Rex user service
+      become: true
+      become_user: dev
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.getent_passwd.dev[1] }}"
+      ansible.builtin.systemd_service:
+        name: rex.service
+        scope: user
+        enabled: true
+        state: started

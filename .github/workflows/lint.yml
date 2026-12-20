@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Test K3s import safeguards offline
+      - name: Test imports and template safeguards offline
         run: python3 -m unittest discover -s tests -v
 
       - name: Install lint dependencies.

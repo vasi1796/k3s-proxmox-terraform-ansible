@@ -93,5 +93,5 @@ Watch for these along the way:
 
 ## 4. Optional follow-ups
 
-- Rebuild the cloud-init templates on Ubuntu 24.04/26.04 and Debian 13. Ubuntu 22.04 standard support ends in June 2027. Debian 13 no longer ships `software-properties-common`, so drop it from `ansible/debian/roles/setup` at the same time.
+- Use the [Ubuntu 24.04 pilot](noble-template.md) for an isolated candidate. Review Debian 13 separately. Ubuntu 22.04 standard support ends in June 2027. Debian 13 no longer ships `software-properties-common`, so drop it from `ansible/debian/roles/setup` at the same time.
 - Consider migrating from `telmate/proxmox`, which has had no stable 3.x release, to `bpg/proxmox`. That needs a resource rewrite and a re-import.

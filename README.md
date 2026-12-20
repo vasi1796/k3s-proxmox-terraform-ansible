@@ -50,7 +50,9 @@ Review the diff privately. Merge the intended host changes by hand. Keep any per
 
 Both Ansible projects verify SSH host keys. Before first contact, verify each host fingerprint using the Proxmox console or another trusted channel. Enrol the verified host keys in the controller’s known hosts file. Review unexpected changes before reconnecting.
 
-The K3s playbook uses a dedicated [controller kubeconfig](#kubeconfig). When ready to provision the cluster, run from the repository root.
+For **existing clusters**, use the [rolling upgrade runbook](docs/infra-upgrade-runbook.md#3-rolling-k3s-and-argo-cd-upgrades). From `ansible/k3s`, preview the pins with `ansible-playbook upgrade.yml --check` and `ansible-playbook upgrade-argocd.yml --check`. Provide the SSH key via the controller’s SSH configuration or `--private-key`.
+
+The K3s provisioning playbook uses a dedicated [controller kubeconfig](#kubeconfig). When ready to provision the cluster, run from the repository root.
 
 ```sh
 (cd ansible/k3s && ansible-playbook -i inventory/my-cluster/hosts.ini site.yml)

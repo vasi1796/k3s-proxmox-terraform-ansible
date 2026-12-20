@@ -65,31 +65,45 @@ Proxmox VE 8 reached end of life on 31 August 2026. Defer these operations until
 3. Follow the official "Upgrade from 8 to 9" guide (Debian 12 → 13 repos).
 4. Recheck only reconciled modules against authoritative state. Stop on unexplained drift.
 
-## 3. k3s v1.30 → v1.37, one minor at a time
+## 3. Rolling K3s and Argo CD upgrades
 
-Kubernetes only supports upgrading one minor version at a time. Use the latest patch of each minor:
+The existing cluster reached K3s `v1.37.4+k3s1` and Argo CD `v3.6.7` in December 2026. A fresh install uses `site.yml`. For maintenance use the two separate plays below. Neither copies credentials, reapplies guest configuration or changes VM sizing. Run one maintenance session at a time.
 
-| Step | `k3s_version` |
-|---|---|
-| 1 (this branch) | `v1.31.14+k3s1` |
-| 2 | `v1.32.13+k3s1` |
-| 3 | `v1.33.13+k3s2` |
-| 4 | `v1.34.13+k3s1` |
-| 5 | `v1.35.11+k3s1` |
-| 6 | `v1.36.7+k3s1` |
-| 7 | `v1.37.3+k3s1` |
+### Before a change
 
-For each step:
+- Review the [K3s release notes](https://docs.k3s.io/release-notes), [manual upgrade procedure](https://docs.k3s.io/upgrades/manual), [Argo CD upgrade notes](https://argo-cd.readthedocs.io/en/stable/operator-manual/upgrading/overview/) and [tested Kubernetes versions](https://argo-cd.readthedocs.io/en/stable/operator-manual/tested-kubernetes-versions/). Check ingress chart values and API migrations before crossing a minor version.
+- Have a usable rollback point including the server datastore, matching server token and previous binary. Verify disk space on all guests and snapshot reservations on the host. Temporary VM snapshots exclude NFS data. Expect short interruptions on a single server.
+- Set `k3s_version` in `ansible/k3s/inventory/my-cluster/group_vars/all.yml` to the reviewed patch or **next** minor. Commit one release per step. Repeat only after verifying the previous one. Keep the sample inventory aligned.
+- Use an enrolled SSH host key and a sudo-capable account on every node. Use SSH configuration or append `--private-key /path/to/key` to each command. The complete inventory must match the node hostnames. The plays expect one server, systemd and the existing `k3s` and `k3s-node` units.
 
-1. Set `k3s_version` in `ansible/k3s/inventory/my-cluster/group_vars/all.yml`.
-2. Run `ansible-playbook site.yml -e '{"argocd": false}'`. Turning Argo CD off keeps v3.6.6 from being applied before k3s reaches 1.34. Pass it as JSON so it stays a boolean. Run the playbook unlimited: the agent play reads the join token that the master play sets, so `--limit node` alone fails. The roles restart k3s on every node, so expect a short blip in workloads at each step.
-3. Check that `kubectl get nodes` shows every node `Ready` on the new version before the next step.
+### K3s
 
-Watch for these along the way:
+```sh
+cd ansible/k3s
+ansible-playbook upgrade.yml --check
+# After reviewing the proposed downloads and restarts
+ansible-playbook upgrade.yml
+```
 
-- **Traefik v3.** Newer k3s releases bundle Traefik v3, which removed the `traefik.containo.us` CRDs. Merge the app repo's change that moves `k8s/init-services/traefik_config.yml` to `traefik.io/v1alpha1` *before* crossing that boundary, or the HTTPS redirect stops working.
-- **Argo CD.** v3.6.6 (pinned here) is tested on Kubernetes 1.34–1.37. Leave the running Argo CD alone until k3s is on 1.34 or newer. Then re-run the playbook without the `argocd` override. The install task is now idempotent; before, it failed on re-runs at `kubectl create namespace`.
-- **Ongoing upgrades.** For future upgrades, consider Rancher's `system-upgrade-controller` instead of re-running the playbook.
+Check mode queries the running API and the binaries without installing anything. It cannot verify that a future release will download or start. A normal run verifies the upstream checksum during download, upgrades the server first, then one agent at a time. Every changed node must report the target version. The play checks API, node readiness, memory and disk pressure, and active pods before continuing. It does not drain workloads.
+
+If a step fails, stop and inspect that node. A retry with the same pin can restart a node whose new binary is already on disk. If the server API cannot start, recover from the console using the [K3s rollback procedure](https://docs.k3s.io/upgrades/roll-back) and matching backup. Changing the pin back is unsafe after a datastore migration.
+
+### Argo CD
+
+For updates within the existing non-HA Argo CD 3 installation, update `argocd_version` and `argocd_manifest_sha256` together after reviewing the official release manifest. The controller needs `kubectl` with Kustomize. The cluster comparison and apply use the server's local K3s credentials. Run from `ansible/k3s`.
+
+```sh
+ansible-playbook upgrade-argocd.yml --check
+# After reviewing the release and overlay
+ansible-playbook upgrade-argocd.yml
+```
+
+The overlay preserves label tracking and excludes Secrets, the site-managed server Service and command parameters. It checks upstream list positions before adding explicit API defaults. If an upstream change breaks a check, inspect the release and adjust the overlay. The play uses a server-side diff and never forces ownership conflicts. Application ingress and the Traefik HelmChartConfig remain in the application repository.
+
+### Verify each step
+
+On the server check `sudo k3s kubectl get nodes`, `sudo k3s kubectl get pods -A`, `sudo k3s kubectl get jobs -n kube-system`, `sudo k3s kubectl top nodes` and `sudo k3s kubectl get applications -A`. Confirm that chart jobs completed, apps reconciled as Healthy and Synced, storage is mounted and each HTTP redirect and HTTPS route works. Keep the rollback point until these checks pass, then release temporary snapshots. Record the maintenance window when interpreting resource trials.
 
 ## 4. Optional follow-ups
 

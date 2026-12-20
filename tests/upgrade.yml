@@ -1,0 +1,35 @@
+---
+- name: Exercise the real upgrade decisions with a synthetic single-node inventory
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Add the controller to the test inventory
+      ansible.builtin.add_host:
+        name: localhost
+        groups: [master, k3s_cluster]
+      changed_when: false
+
+    - name: Supply the same platform facts as the upgrade
+      ansible.builtin.setup:
+        gather_subset: ['!all', '!min', platform]
+        filter: [ansible_hostname, ansible_architecture, ansible_userspace_bits]
+
+    - name: Pin the synthetic target
+      ansible.builtin.set_fact:
+        k3s_version: v1.37.4+k3s2
+
+    - name: Exercise install, resume, no-op and refusal decisions
+      ansible.builtin.include_tasks: upgrade-case.yml
+      loop_control:
+        loop_var: scenario
+      loop:
+        - {running: v1.37.4+k3s2, download: false, restart: false}
+        - {running: v1.37.4+k3s1, download: true, restart: true}
+        - {running: v1.36.12+k3s1, download: true, restart: true}
+        - {running: v1.36.12+k3s1, disk: v1.37.4+k3s2, download: false, restart: true}
+        - {running: v1.35.12+k3s1, reject: true}
+        - {running: v1.37.10+k3s1, reject: true}
+        - {running: v1.37.4+k3s3, reject: true}
+        - {running: v1.37.4+k3s2, disk: v1.38.0+k3s1, reject: true}
+        - {running: invalid, reject: true}

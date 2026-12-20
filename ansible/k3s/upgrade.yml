@@ -1,0 +1,82 @@
+---
+# Deliberately separate from provisioning. Do not rewrite units, tokens or kubeconfigs.
+- name: Check the whole existing cluster before changing any binary
+  hosts: k3s_cluster
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  strategy: linear
+  tasks:
+    - name: Require one server and the full inventory
+      ansible.builtin.assert:
+        that:
+          - groups['master'] | length == 1
+          - groups['master'] | intersect(groups['node']) | length == 0
+          - ansible_play_hosts_all | sort == (groups['master'] + groups['node']) | sort
+          - ansible_play_hosts_all | sort == groups['k3s_cluster'] | sort
+          - k3s_version is match('^v1[.][0-9]+[.][0-9]+[+]k3s[0-9]+$')
+        fail_msg: Use the complete single-server inventory and an explicit K3s release.
+
+    - name: Read only the facts needed to identify the node and release asset
+      ansible.builtin.setup:
+        gather_subset: ['!all', '!min', platform]
+        filter: [ansible_hostname, ansible_architecture, ansible_userspace_bits]
+
+    - name: Check the installed binary independently of the running kubelet
+      ansible.builtin.command: /usr/local/bin/k3s --version
+      register: installed
+      changed_when: false
+      check_mode: false
+
+    - name: Inspect the running node names and versions on the server
+      ansible.builtin.command: >-
+        /usr/local/bin/k3s kubectl get nodes --request-timeout=15s --no-headers
+        -o custom-columns=NAME:.metadata.name,VERSION:.status.nodeInfo.kubeletVersion
+      register: reported_nodes
+      when: inventory_hostname in groups['master']
+      changed_when: false
+      check_mode: false
+
+    - name: Confirm the inventory server owns the control plane
+      ansible.builtin.command: >-
+        /usr/local/bin/k3s kubectl get nodes --request-timeout=15s
+        -l node-role.kubernetes.io/control-plane -o name
+      when: inventory_hostname in groups['master']
+      register: control_plane
+      changed_when: false
+      check_mode: false
+      failed_when: >-
+        control_plane.rc != 0 or
+        control_plane.stdout != 'node/' ~ hostvars[groups['master'][0]].ansible_facts.hostname
+
+    - name: Match the inventory to the cluster and check the upgrade path
+      vars:
+        live: "{{ dict(hostvars[groups['master'][0]].reported_nodes.stdout_lines | map('split')) }}"
+      ansible.builtin.import_tasks: tasks/versions.yml
+
+    - name: Check readiness before starting the rollout
+      ansible.builtin.import_tasks: tasks/ready.yml
+      when: inventory_hostname in groups['master']
+
+- name: Upgrade the single server first
+  hosts: master
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Roll the server
+      ansible.builtin.import_tasks: tasks/roll.yml
+      vars:
+        k3s_unit: k3s
+
+- name: Upgrade one agent at a time
+  hosts: node
+  gather_facts: false
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  tasks:
+    - name: Roll one worker
+      ansible.builtin.import_tasks: tasks/roll.yml
+      vars:
+        k3s_unit: k3s-node

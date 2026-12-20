@@ -61,13 +61,29 @@
   changed_when: true
   when: metallb
 
-# Argo CD 3.x CRDs exceed the client-side apply annotation limit, so use
-# server-side apply. Pinned instead of tracking the moving "stable" branch.
-- name: Install argocd {{ argocd_version }}
-  shell: |
-    kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
-    kubectl apply -n argocd --server-side --force-conflicts \
-      -f https://raw.githubusercontent.com/argoproj/argo-cd/{{ argocd_version }}/manifests/install.yaml
-    kubectl patch svc argocd-server -n argocd -p '{"spec": {"type": "{{ argocd_service_type }}"}}'
-  changed_when: true
+- name: Check for an existing Argo CD installation
+  ansible.builtin.command: kubectl get deployment argocd-server -n argocd --ignore-not-found -o name
+  register: argo_server
+  changed_when: false
   when: argocd
+
+# Upgrades use the filtered release in upgrade-argocd.yml. Never reapply
+# upstream service ports over an existing ingress during provisioning.
+- name: Bootstrap Argo CD only on a new cluster
+  when: argocd and argo_server.stdout | length == 0
+  block:
+    - name: Download the pinned Argo CD installation manifest
+      ansible.builtin.get_url:
+        url: https://raw.githubusercontent.com/argoproj/argo-cd/{{ argocd_version }}/manifests/install.yaml
+        checksum: "sha256:{{ argocd_manifest_sha256 }}"
+        dest: "{{ k3s_kubeconfig | dirname }}/argocd-install.yaml"
+        mode: "0600"
+
+    - name: Install Argo CD {{ argocd_version }}
+      ansible.builtin.shell: |
+        set -eu
+        kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
+        kubectl apply -n argocd --server-side -f {{ (k3s_kubeconfig | dirname ~ '/argocd-install.yaml') | quote }}
+        kubectl patch cm argocd-cm -n argocd --type merge -p '{"data":{"application.resourceTrackingMethod":"label"}}'
+        kubectl patch svc argocd-server -n argocd -p {{ {'spec': {'type': argocd_service_type}} | to_json | quote }}
+      changed_when: true

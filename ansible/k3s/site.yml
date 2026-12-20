@@ -2,6 +2,22 @@
 - hosts: k3s_cluster
   gather_facts: true
   become: true
+  any_errors_fatal: true
+  pre_tasks:
+    - name: Check for an existing installation before provisioning
+      ansible.builtin.stat:
+        path: /usr/local/bin/k3s
+        get_checksum: false
+        get_mime: false
+      register: k3s_installed
+
+    - name: Refuse to change releases through the provisioning playbook
+      ansible.builtin.command: /usr/local/bin/k3s --version
+      register: k3s_existing
+      changed_when: false
+      check_mode: false
+      when: k3s_installed.stat.exists
+      failed_when: k3s_existing.rc != 0 or k3s_existing.stdout.split()[2] != k3s_version
   roles:
     - role: prereq
     - role: download

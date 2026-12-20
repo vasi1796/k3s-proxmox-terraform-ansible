@@ -32,6 +32,13 @@ jobs:
         run: ansible-lint -c .ansiblelint.yml
         working-directory: ansible/k3s
 
+      - name: Check SSH verification and controller access offline
+        run: |
+          for project in ansible/k3s ansible/debian; do
+            (cd "$project" && ansible-config dump | grep '^HOST_KEY_CHECKING.* = True$')
+          done
+          ansible-playbook -i localhost, tests/access.yml
+
   terraform:
     name: Terraform
     runs-on: ubuntu-latest
@@ -52,10 +59,13 @@ jobs:
           terraform_version: 1.17.3
 
       - name: Check formatting.
-        run: terraform fmt -check -diff
+        run: terraform fmt -check -recursive -diff
 
       - name: Initialise without a backend.
         run: terraform init -backend=false -input=false
 
       - name: Validate.
         run: terraform validate
+
+      - name: Test TLS policy with mock providers
+        run: terraform test

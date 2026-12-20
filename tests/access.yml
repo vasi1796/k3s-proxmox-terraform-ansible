@@ -1,0 +1,69 @@
+---
+- name: Exercise controller access with synthetic data only
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    master_ip: 192.0.2.10
+    metallb: false
+    argocd: false
+    fixture: "server: https://127.0.0.1:6443"
+    expected: "server: https://192.0.2.10:6443"
+    k3s_kubeconfig: "{{ scratch.path }}/private/config"
+  tasks:
+    - name: Register an in-memory server without connecting to it
+      ansible.builtin.add_host:
+        name: fixture.invalid
+        groups: master
+        k3s_admin_config:
+          content: "{{ fixture | b64encode }}"
+
+    - name: Allocate a temporary controller directory
+      ansible.builtin.tempfile:
+        state: directory
+      register: scratch
+
+    - name: Verify the controller configuration
+      block:
+        - name: Exercise the controller copy
+          ansible.builtin.include_tasks: ../ansible/k3s/roles/postconfig/localhost/tasks/kubeconfig.yml
+          vars:
+            copy_kubeconfig: true
+
+        - name: Inspect the synthetic configuration
+          ansible.builtin.stat:
+            path: "{{ k3s_kubeconfig }}"
+          register: first
+
+        - name: Verify mode and rewritten endpoint
+          ansible.builtin.assert:
+            that:
+              - first.stat.mode == '0600'
+              - lookup('file', k3s_kubeconfig) == expected
+
+        - name: Exercise opting out with a different endpoint
+          ansible.builtin.include_tasks: ../ansible/k3s/roles/postconfig/localhost/tasks/kubeconfig.yml
+          vars:
+            copy_kubeconfig: false
+            master_ip: 192.0.2.11
+            metallb: true
+
+        - name: Verify the existing controller configuration was preserved
+          ansible.builtin.assert:
+            that:
+              - lookup('file', k3s_kubeconfig) == expected
+
+        - name: Render the agent unit without any token in host variables
+          ansible.builtin.set_fact:
+            unit: "{{ lookup('template', '../ansible/k3s/roles/k3s/node/templates/k3s.service.j2') }}"
+
+        - name: Verify the unit uses a token file
+          ansible.builtin.assert:
+            that:
+              - "'--token-file /etc/rancher/k3s/agent-token' in unit"
+              - "'--token ' not in unit"
+      always:
+        - name: Remove the temporary directory
+          ansible.builtin.file:
+            path: "{{ scratch.path }}"
+            state: absent

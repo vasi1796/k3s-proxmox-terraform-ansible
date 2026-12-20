@@ -25,13 +25,14 @@ def fixture():
             dict(disk, file=f"vm-{vmid}-disk-0", type="scsi", slot=0)])
         resources.append(dict(type="proxmox_vm_qemu", mode="managed", name=name,
                               instances=[dict(attributes=old, index_key=int(index[:-1]))]))
-        live = dict(common, vmid=vmid, target_nodes=["example"],
+        live = dict(common, vmid=vmid, target_nodes=["example"], balloon=2048, ciupgrade=True,
+                    power_state="running", automatic_reboot=False, start_at_node_boot=True,
                     disks=[{"scsi": [{"scsi0": [{"disk": [disk]}]}]}])
         changes.append(dict(address=addr, change=dict(
             actions=["no-op"], importing={"id": ref}, before=live,
             after=copy.deepcopy(live), after_unknown={})))
-    for addr in check.LOCAL:
-        changes.append(dict(address=addr, change={"actions": ["create"]}))
+    for name in ("k8s_file", "var_file"):
+        resources.append(dict(type="local_file", mode="managed", name=name, instances=[]))
     return {"resources": resources}, dict(complete=True, errored=False, resource_changes=changes)
 
 
@@ -52,6 +53,7 @@ class RehearsalTests(unittest.TestCase):
 
     def test_in_place_update_requires_review_without_values(self):
         self.change["actions"] = ["update"]
+        self.change["before"].update(power_state=None, vm_state="running", balloon=None, ciupgrade=None)
         self.change["after"].update(description="example-private-value", target_node="example",
                                     target_nodes=[], power_state="running")
         report, updates = self.review()
@@ -60,6 +62,26 @@ class RehearsalTests(unittest.TestCase):
         self.assertNotIn("example-private-value", repr(report))
         self.assertNotIn("example/qemu", repr(report))
 
+    def test_no_inventory_operations_in_empty_workspace(self):
+        for address in ("local_file.k8s_file", "local_file.var_file"):
+            for action in ("create", "update", "delete"):
+                with self.subTest(address=address, action=action), self.assertRaises(check.Stop):
+                    extra = dict(address=address, change={"actions": [action]})
+                    check.review(dict(self.plan, resource_changes=self.plan["resource_changes"] + [extra]),
+                                 self.expected)
+
+    def test_reject_unsafe_defaults_and_explicit_policy_changes(self):
+        self.change["actions"] = ["update"]
+        for side, key, value in (
+            ("after", "balloon", 0), ("after", "balloon", 1024), ("before", "balloon", 0),
+            ("after", "ciupgrade", False), ("before", "ciupgrade", False),
+            ("after", "power_state", "stopped"), ("after", "automatic_reboot", True),
+            ("after", "startup_shutdown", [{"order": 2}]),
+        ):
+            with self.subTest(side=side, key=key, value=value):
+                with patch.dict(self.change[side], {key: value}), self.assertRaises(check.Stop):
+                    self.review()
+
     def test_invalid_or_duplicate_import_id(self):
         for ref in ('example/qemu/123"\n}', "example/qemu/802", "other/qemu/801"):
             with self.subTest(ref=ref), self.assertRaises(check.Stop):
@@ -67,7 +89,7 @@ class RehearsalTests(unittest.TestCase):
                 check.baseline(self.state)
 
     def test_incomplete_or_unexpected_scope(self):
-        self.state["resources"].pop()
+        self.state["resources"].pop(0)
         with self.assertRaises(check.Stop):
             check.baseline(self.state)
         for key in ("complete", "errored"):
@@ -125,6 +147,7 @@ class RehearsalTests(unittest.TestCase):
         mounts = [arg for arg in cmd if arg.startswith("type=bind,")]
         self.assertEqual(len(mounts), len(check.FILES) + 2)
         self.assertTrue(all(m.endswith(",readonly") and ".tfstate" not in m for m in mounts))
+        self.assertFalse(any("inventory/" in m for m in mounts))
         self.assertIn("--read-only", cmd)
         self.assertIn("--log-driver=none", cmd)
         self.assertIn("--tmpfs", cmd)

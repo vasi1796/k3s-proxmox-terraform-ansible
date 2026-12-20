@@ -19,7 +19,7 @@ python3 scripts/rehearse_k3s.py \
   --ca /private/k3s/cluster-ca.pem
 ```
 
-The helper derives [import blocks](https://developer.hashicorp.com/terraform/language/block/import) from validated state addresses. The state stays on the controller. The container receives the blocks on stdin and individual read-only mounts for the module, sample inventory input, private variables and CA. It uses an empty memory-backed directory, no backend, a read-only provider lock file and verified TLS. It runs init, plan and show. The plan and provider logs disappear when the container exits. Docker may cache the pinned Terraform image.
+The helper derives [import blocks](https://developer.hashicorp.com/terraform/language/block/import) from validated state addresses. The state stays on the controller. The container receives the blocks on stdin and individual read-only mounts for the module, private variables and CA. It uses an empty memory-backed directory, no backend, a read-only provider lock file and verified TLS. It runs init, plan and show. The plan and provider logs disappear when the container exits. Docker may cache the pinned Terraform image.
 
 [Terraform's JSON output](https://developer.hashicorp.com/terraform/cli/commands/show) can contain plaintext secrets. The helper processes it in memory, reporting only resource addresses, actions and changed field names. Keep debug logging off and raw plans out of CI.
 
@@ -27,9 +27,20 @@ The helper derives [import blocks](https://developer.hashicorp.com/terraform/lan
 | --- | --- | --- |
 | 1 | Input, trust, provider, identity or plan guard failed | Stop and investigate. Check the local Docker context, CA, API access and locked provider checksums. |
 | 2 | All three mappings matched but one or more VMs would change in place | Stop and review every changed field against current settings, especially power, boot order, cloud-init and node placement. |
-| 0 | All VM imports match and the plan proposes no VM changes | Review the two generated files and prepare a separate state migration proposal. |
+| 0 | All VM imports match and the plan proposes no VM changes | Prepare a separate state migration proposal. |
 
-**Stop here.** No exit code authorises an apply. A fresh workspace proposes creating both local inventory files. In a real checkout those paths may already contain a different login user or SSH key path. Compare them privately and resolve ownership before permitting any writes. Disk and NIC lifecycle exclusions can also hide drift from an ordinary plan.
+**Stop here.** No exit code authorises an apply. A fresh import rehearsal must contain only the three VM mappings. Any file operation stops the check. Where an older state still tracks the two inventory files, the [removed blocks](https://developer.hashicorp.com/terraform/language/block/removed) specify `destroy = false`. Expect only a state handoff for those files. Preserve any existing login user and key selection. See [inventory preview](../README.md#ansible-setup).
+
+### What to review after import
+
+| Field | Intended behaviour | Stop if |
+| --- | --- | --- |
+| `balloon` | The minimum equals configured RAM. This preserves the balloon device with fixed memory. | A zero or different minimum is proposed, or the guest already has a different explicit policy. |
+| `ciupgrade` | Keep the Proxmox first-boot package upgrade default enabled. | The existing policy is explicitly disabled, or enabling it would require an unapproved restart. |
+| Power, startup and placement | Preserve the running state, start at host boot, unchanged order and single current node. Keep automatic reboots disabled. | The guest would stop, move, change boot order or restart. |
+| Provider defaults | Check waits, connection discovery, computed addresses and any legacy power field conversion separately. | Any in-place change is unexplained. |
+
+An unset value can be operationally significant. The [pinned provider](https://github.com/Telmate/terraform-provider-proxmox/blob/v3.0.2-rc10/proxmox/Internal/resource/guest/qemu/cloudinit/helper.go) can treat an explicit transition to `ciupgrade = true` as requiring a reboot. Its [update path](https://github.com/Telmate/terraform-provider-proxmox/blob/v3.0.2-rc10/proxmox/resource_vm_qemu.go#L789-L812) can refuse that change with automatic reboots disabled. Keep that protection. A refresh-only plan checks state against the API. Always compare an ordinary plan separately because it checks configuration against state. Disk and NIC lifecycle exclusions can hide drift from an ordinary plan.
 
 This helper cannot promote state. An actual migration needs a separate review of the current lineage and serial, a protected rollback copy, explicit import mappings, an isolated candidate state and a fresh plan against that candidate. Abort if state changed, any mapping is uncertain, a VM would be created, replaced or destroyed, or an update remains unexplained.
 

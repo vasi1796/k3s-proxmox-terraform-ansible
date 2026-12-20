@@ -109,66 +109,43 @@ qm template 9000
 
 ### Terraform setup
 
-Our terraform file also creates a dynamic host file for Ansible, so we need to create the files first
+For existing guests start with the [import rehearsal](docs/infra-upgrade-runbook.md). The following provisioning commands are for a new environment.
 
-```bash
-cp -R inventory/sample inventory/my-cluster
+Create a private `terraform/variables.tfvars` using the [module inputs](terraform/README.md). Keep it outside Git with mode `0600`. Set the template, node, guest counts, RAM and bare IPv4 addresses. Remove any legacy `pm_tls_insecure = true` entry. Verify the Proxmox CA through a trusted channel and make sure the controller trusts the certificate for the configured API host.
+
+Run from the repository root. Review the plan before provisioning.
+
+```sh
+terraform -chdir=terraform init -lockfile=readonly
+terraform -chdir=terraform plan -var-file=variables.tfvars
+terraform -chdir=terraform apply -var-file=variables.tfvars
 ```
-
-Create a private `terraform/variables.tfvars` from the [module inputs](terraform/README.md). Keep it outside Git with mode `0600`. Remove any legacy `pm_tls_insecure = true` entry. Both modules require the controller to trust the Proxmox CA and the API hostname to match its certificate. Verify the CA through a trusted channel before installing it. If the provider rejects that certificate, stop and fix trust on the controller.
-
-For existing VMs follow the [upgrade runbook](docs/infra-upgrade-runbook.md) first. The following commands are for a new environment.
-there you can select how many nodes would you like to have on your cluster and configure the name of the base image. its also importent to update the ssh key that is going to be used and proxmox host address.
-Run Terraform from the module directory.
-
-```bash
-cd terraform/
-terraform init
-terraform plan --var-file=variables.tfvars
-terraform apply --var-file=variables.tfvars
-```
-
-it can take some time to create the servers on Proxmox but you can monitor them over Proxmox.
-it should look like this now:
-
-![alt text](pics/h0Ha98fXyO.png)
 
 ### Ansible setup
 
-First, update the var file in `inventory/my-cluster/group_vars/all.yml` and update the ```ansible_user``` that you're selected in the cloud-init setup. you can also choose if you wold like to install metallb and argocd. if you are installing metallb, you should also specified an ip range for metallb. 
+Terraform leaves `ansible/k3s/inventory/my-cluster/` under operator control. After provisioning, preview the configured addresses from state in a separate file. This output contains no SSH key paths. The legacy `pvt_key` variable is accepted and unused.
+
+```sh
+(
+  set -eu
+  umask 077
+  candidate=$(mktemp -d)
+  trap 'rm -f "$candidate/hosts.ini" && rmdir "$candidate"' EXIT
+  terraform -chdir=terraform output -raw ansible_inventory > "$candidate/hosts.ini"
+  ansible-inventory -i "$candidate/hosts.ini" --graph
+  diff -u ansible/k3s/inventory/my-cluster/hosts.ini "$candidate/hosts.ini" || test "$?" -eq 1
+)
+```
+
+Review the diff privately. Merge the intended host changes by hand. Keep any per-host SSH settings and confirm `ansible_user` and the optional add-ons in `inventory/my-cluster/group_vars/all.yml` under `ansible/k3s`. Use your SSH configuration or the Ansible `--private-key` option to select a key.
 
 Both Ansible projects verify SSH host keys. Before first contact, verify each host fingerprint using the Proxmox console or another trusted channel. Enrol the verified host keys in the controller’s known hosts file. Review unexpected changes before reconnecting.
 
-The K3s playbook uses a dedicated [controller kubeconfig](#kubeconfig).
+The K3s playbook uses a dedicated [controller kubeconfig](#kubeconfig). When ready to provision the cluster, run from the repository root.
 
-after you run the Terrafom file, your file should look like this:
-
-```bash
-[master]
-192.168.3.200 Ansible_ssh_private_key_file=~/.ssh/proxk3s
-
-[node]
-192.168.3.202 Ansible_ssh_private_key_file=~/.ssh/proxk3s
-192.168.3.201 Ansible_ssh_private_key_file=~/.ssh/proxk3s
-192.168.3.198 Ansible_ssh_private_key_file=~/.ssh/proxk3s
-192.168.3.203 Ansible_ssh_private_key_file=~/.ssh/proxk3s
-
-[k3s_cluster:children]
-master
-node
+```sh
+(cd ansible/k3s && ansible-playbook -i inventory/my-cluster/hosts.ini site.yml)
 ```
-
-Start provisioning of the cluster using the following command:
-
-```bash
-# cd to the project root folder
-cd ..
-
-# run the playbook
-ansible-playbook -i inventory/my-cluster/hosts.ini site.yml
-```
-
-It can a few minutes, but once its done, you should have a k3s cluster up and running.
 
 ### Kubeconfig
 

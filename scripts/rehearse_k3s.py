@@ -15,11 +15,10 @@ IMAGE = "hashicorp/terraform@sha256:7ae513256f7ce67879e218ae8593d6fbe216ec9e123a
 FILES = (
     "terraform/.terraform.lock.hcl", "terraform/main.tf", "terraform/provider.tf",
     "terraform/output.tf", "terraform/variables.tf", "terraform/templates/k8s.tpl",
-    "ansible/k3s/inventory/sample/group_vars/all.yml",
 )
 VM = "proxmox_vm_qemu.proxmox_vm_"
 EXPECTED = {VM + "master[0]", VM + "workers[0]", VM + "workers[1]"}
-LOCAL = {"local_file.k8s_file", "local_file.var_file"}
+LEGACY_FILES = {"local_file.k8s_file", "local_file.var_file"}
 # Keep provider diagnostics and the raw plan (which includes input values) private.
 REHEARSE = """
 umask 077
@@ -50,7 +49,7 @@ def baseline(state):
     for resource in state["resources"]:
         base = resource["type"] + "." + resource["name"]
         require("module" not in resource and resource["mode"] == "managed", "Unexpected scope")
-        if base in LOCAL:
+        if base in LEGACY_FILES:
             continue
         require(base in {VM + "master", VM + "workers"}, "Unexpected state resource")
         for instance in resource["instances"]:
@@ -102,6 +101,19 @@ def has_unknown(value):
     return value is True
 
 
+def verify_settings(before, after):
+    # Telmate imports unset Proxmox defaults as null. Explicit zero / false
+    # have different effects, even with automatic reboots disabled.
+    memory = after["memory"]
+    require(memory > 0 and after["balloon"] == memory and before.get("balloon") in (None, memory),
+            "Unexpected balloon device or memory minimum")
+    require(after["ciupgrade"] is True and before.get("ciupgrade") in (None, True),
+            "Unexpected cloud-init upgrade policy")
+    require((before.get("power_state") or before.get("vm_state")) == "running" and
+            after["power_state"] == "running" and after["automatic_reboot"] is False and
+            after["start_at_node_boot"] is True, "Unexpected power or reboot policy")
+
+
 def review(plan, expected):
     require(plan["complete"] and not plan["errored"] and not plan.get("deferred_changes"),
             "Incomplete plan")
@@ -110,26 +122,24 @@ def review(plan, expected):
     updates = False
     for item in plan["resource_changes"]:
         addr, change = item["address"], item["change"]
-        require(addr in EXPECTED | LOCAL and addr not in seen, "Unexpected or duplicate resource")
+        require(addr in EXPECTED and addr not in seen, "Unexpected or duplicate resource")
         seen.add(addr)
-        if addr in LOCAL:
-            require(change["actions"] == ["create"], "Unexpected inventory action")
-            continue
         require(change["actions"] in (["update"], ["no-op"]), "Unsafe VM action")
         require(change["importing"]["id"] == expected[addr][0], "Import mapping mismatch")
         before, after = change["before"], change["after"]
         for values in (before, after):
             verify_identity(values, expected[addr])
+        verify_settings(before, after)
         unknown = {k for k, v in change["after_unknown"].items() if has_unknown(v)}
         require(unknown <= {"default_ipv4_address", "ssh_host", "ssh_port"},
                 "Unexpected computed field")
         changed = {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
-        require(not changed & {"cpu", "memory", "network", "disks", "start_at_node_boot"},
+        require(not changed & {"cpu", "memory", "network", "disks", "start_at_node_boot", "startup_shutdown"},
                 "Resource, network, disk or boot setting would change")
         require(all(re.fullmatch("[a-z_0-9]+", k) for k in changed), "Invalid field name")
         updates |= change["actions"] == ["update"]
         report.append(f"{addr} {change['actions'][0]} " + ", ".join(sorted(changed)))
-    require(seen == EXPECTED | LOCAL, "Missing planned resource")
+    require(seen == EXPECTED, "Missing planned resource")
     return report, updates
 
 
@@ -177,7 +187,7 @@ def main():
     except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, subprocess.SubprocessError):
         sys.exit("Stopped. Check the input files, Docker context and provider schema.")
     print(*sorted(report), sep="\n")
-    print("Fresh workspace would generate both inventory files. Review required.")
+    print("Three VM mappings verified. No inventory file operations.")
     if updates:
         sys.exit(2)
 

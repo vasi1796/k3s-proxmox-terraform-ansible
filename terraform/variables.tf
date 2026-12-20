@@ -34,7 +34,11 @@ variable "pm_node_name" {
   default     = "pve"
 }
 
-variable "pvt_key" {}
+variable "pvt_key" {
+  description = "Legacy input accepted for compatibility. Select the SSH key in Ansible."
+  type        = string
+  default     = null
+}
 
 variable "num_k3s_masters" {
   default = 1
@@ -56,10 +60,20 @@ variable "template_vm_name" {}
 
 variable "master_ips" {
   description = "List of ip addresses for master nodes"
+  type        = list(string)
+  validation {
+    condition     = alltrue([for ip in var.master_ips : can(cidrnetmask("${ip}/32"))])
+    error_message = "Provide bare IPv4 addresses for the Ansible inventory."
+  }
 }
 
 variable "worker_ips" {
   description = "List of ip addresses for worker nodes"
+  type        = list(string)
+  validation {
+    condition     = alltrue([for ip in var.worker_ips : can(cidrnetmask("${ip}/32"))])
+    error_message = "Provide bare IPv4 addresses for the Ansible inventory."
+  }
 }
 
 variable "networkrange" {

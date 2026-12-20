@@ -10,102 +10,11 @@ This is based on the great work that <https://github.com/itwars> done with Ansib
 
 ### Proxmox setup
 
-This setup is relaying on cloud-init images.
+For an existing cluster, keep its current template and go straight to the [import rehearsal](docs/infra-upgrade-runbook.md). Changing a clone source does not upgrade existing guests.
 
-Using cloud-init image save us a lot of time and it's work great!
-I use the Ubuntu 24.04 (noble) image, you can use whatever distro you like.
+For a new Ubuntu template, follow the [isolated Noble build and clone checks](docs/noble-template.md). The builder requires three unused VM IDs, a private staging directory and a maintenance window. It leaves the candidate without a network adapter or login credentials.
 
-to configure the cloud-init image you will need to connect to a Linux server and run the following:
-
-install image tools on the server (you will need another server, these tools cannot be installed on Proxmox)
-
-```bash
-apt-get install libguestfs-tools
-```
-
-Get the image that you would like to work with.
-you can browse to <https://cloud-images.ubuntu.com> and select any other version that you would like to work with.
-for Debian, got to <https://cloud.debian.org/images/cloud/>.
-
-```bash
-wget https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
-```
-
-update the image and install Proxmox agent - this is a must if we want terraform to work properly.
-it can take a minute to add the package to the image.
-
-```bash
-virt-customize noble-server-cloudimg-amd64.img --install qemu-guest-agent
-```
-
-now that we have the image, we need to move it to the Proxmox server.
-we can do that by using `scp`
-
-```bash
-scp noble-server-cloudimg-amd64.img Proxmox_username@Proxmox_host:/path_on_Proxmox/noble-server-cloudimg-amd64.img
-```
-
-so now we should have the image configured and on our Proxmox server. let's start creating the VM
-
-```bash
-qm create 9000 --name "ubuntu-noble-cloudinit-template" --memory 2048 --net0 virtio,bridge=vmbr0
-```
-
-For ubuntu images, rename the image suffix
-
-```bash
-mv noble-server-cloudimg-amd64.img noble-server-cloudimg-amd64.qcow2
-```
-
-Import the disk to the VM
-
-```bash
-qm importdisk 9000 noble-server-cloudimg-amd64.qcow2 local-lvm
-```
-
-Configure the VM to use the new image
-
-```bash
-qm set 9000 --scsihw virtio-scsi-pci --scsi0 local-lvm:vm-9000-disk-0
-```
-
-Add cloud-init image to the VM
-
-```bash
-qm set 9000 --ide2 local-lvm:cloudinit
-```
-
-Set the VM to boot from the cloud-init disk:
-
-```bash
-qm set 9000 --boot c --bootdisk scsi0
-```
-
-Update the serial on the VM
-
-```bash
-qm set 9000 --serial0 socket --vga serial0
-```
-
-Enable the agent
-
-```bash
-qm set 9000 --agent enabled=1
-```
-
-Good! so we are almost done with the image. now we can configure our base configuration for the image.
-you can connect to the Proxmox server and go to your VM and look on the cloud-init tab, here you will find some more parameters that we will need to change.
-
-![alt text](pics/gui-cloudinit-config.png)
-
-You will need to change the user name, password, and add the ssh public key so we can connect to the VM later using Ansible and terraform.
-update the variables and click on `Regenerate Image`
-
-Great! so now we can convert the VM to a template and start working with terraform.
-
-```bash
-qm template 9000
-```
+Before provisioning a new cluster, separately review the target network and SSH access. The Terraform module inherits networking and cloud-init login settings from the selected template. Use a network-ready template and set `template_vm_name` to its exact name. Keep the original until the replacement has passed both isolated and networked checks.
 
 ### Terraform setup
 

@@ -1,0 +1,55 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [install.yaml]
+patches:
+  # These are owned by the installation and the separate ingress manifests.
+  - target:
+      kind: Secret
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: unused
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: argocd-server
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: argocd-cmd-params-cm
+  # Preserve ownership of existing resources without re-syncing applications.
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: argocd-cm
+      data:
+        application.resourceTrackingMethod: label
+  # Match the explicit Kubernetes defaults in the old apply annotations.
+  # Guard list offsets against upstream changes.
+  - target:
+      kind: Deployment
+      name: argocd-applicationset-controller
+    patch: |-
+      - {op: test, path: /spec/template/spec/containers/0/name, value: argocd-applicationset-controller}
+      - {op: test, path: /spec/template/spec/containers/0/env/3/name, value: NAMESPACE}
+      - {op: add, path: /spec/template/spec/containers/0/env/3/valueFrom/fieldRef/apiVersion, value: v1}
+  - target:
+      kind: NetworkPolicy
+      name: argocd-application-controller-network-policy
+    patch: |-
+      - {op: test, path: /spec/ingress/0/ports/0/port, value: 8082}
+      - {op: add, path: /spec/ingress/0/ports/0/protocol, value: TCP}
+  - target:
+      kind: NetworkPolicy
+      name: argocd-repo-server-network-policy
+    patch: |-
+      - {op: test, path: /spec/ingress/1/ports/0/port, value: 8084}
+      - {op: add, path: /spec/ingress/1/ports/0/protocol, value: TCP}

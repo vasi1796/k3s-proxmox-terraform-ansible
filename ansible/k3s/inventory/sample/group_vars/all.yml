@@ -1,6 +1,5 @@
-# Upgrade one minor at a time (see docs/infra-upgrade-runbook.md); the
-# final target is v1.37.3+k3s1.
-k3s_version: v1.31.14+k3s1
+# Pin one release at a time. Use upgrade.yml for existing clusters.
+k3s_version: v1.37.4+k3s1
 ansible_user: debian
 systemd_dir: /etc/systemd/system
 master_ip: "{{ hostvars[groups['master'][0]]['ansible_host'] | default(groups['master'][0]) }}"
@@ -13,7 +12,8 @@ metallb_range: "192.168.3.93-192.168.3.94"
 argocd: true
 # Argo CD 3.6 is tested on Kubernetes 1.34-1.37: finish the k3s upgrade
 # before applying it to an existing cluster.
-argocd_version: v3.6.6
+argocd_version: v3.6.7
+argocd_manifest_sha256: d66136c93d0bb5af563e5dc784dfdf1276e13a2e2dbcd559454c84ebebcfbb04
 argocd_service_type: LoadBalancer
 dns_servers: []
 helm_version: v4.3.3

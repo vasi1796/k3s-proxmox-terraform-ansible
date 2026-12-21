@@ -1,0 +1,24 @@
+---
+- name: Evaluate just the production preflight, without SSH or systemd
+  vars:
+    live: "{{ dict([[ansible_facts.hostname, scenario.running]]) }}"
+    installed:
+      stdout: "k3s version {{ scenario.disk | default(scenario.running) }} (fixture)"
+  block:
+    - name: Check this scenario against the rollout tasks
+      ansible.builtin.include_tasks: ../ansible/k3s/tasks/versions.yml
+
+    - name: Confirm the expected action
+      ansible.builtin.assert:
+        that:
+          - not scenario.reject | default(false)
+          - k3s_download_needed == scenario.download
+          - k3s_restart_needed == scenario.restart
+  rescue:
+    - name: Only the release guard may reject a negative case
+      ansible.builtin.assert:
+        that:
+          - scenario.reject | default(false)
+          - ansible_failed_task.name.startswith('Reject downgrades')
+          - ansible_failed_result.results | selectattr('failed', 'equalto', true) | map(attribute='msg') |
+            select('match', 'Unsafe release change') | list | length > 0

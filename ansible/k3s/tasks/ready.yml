@@ -1,0 +1,16 @@
+---
+- name: Wait for API readiness, every node and all active pods
+  ansible.builtin.command: "/usr/local/bin/k3s kubectl {{ item }}"
+  delegate_to: "{{ groups['master'][0] }}"
+  loop:
+    - get --raw=/readyz --request-timeout=10s
+    - wait node --all --for=condition=Ready --timeout=20s
+    - wait node --all --for=condition=MemoryPressure=false --timeout=20s
+    - wait node --all --for=condition=DiskPressure=false --timeout=20s
+    - wait pod -A --field-selector=status.phase!=Succeeded --for=condition=Ready --timeout=20s
+  register: readiness
+  until: readiness.rc == 0
+  retries: 10
+  delay: 5
+  changed_when: false
+  check_mode: false

@@ -1,0 +1,106 @@
+---
+- name: Upgrade the existing non-HA Argo CD installation
+  hosts: master
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    kubectl_argo: /usr/local/bin/k3s kubectl --namespace=argocd --request-timeout=60s
+  tasks:
+    - name: Confirm the running Argo CD release
+      ansible.builtin.command: >-
+        {{ kubectl_argo }} get deployment argocd-server
+        -o jsonpath={.spec.template.spec.containers[0].image}
+      register: argo_image
+      changed_when: false
+      check_mode: false
+
+    - name: Check existing resource tracking
+      ansible.builtin.command: >-
+        {{ kubectl_argo }} get configmap argocd-cm
+        -o 'jsonpath={.data.application\.resourceTrackingMethod}'
+      register: tracking
+      changed_when: false
+      check_mode: false
+
+    - name: Require the existing installation and a reviewed Argo CD 3 release
+      ansible.builtin.assert:
+        that:
+          - groups['master'] | length == 1
+          - argocd | bool
+          - tracking.stdout == 'label'
+          - argo_image.stdout is match('^quay.io/argoproj/argocd:v3[.][0-9]+[.][0-9]+$')
+          - argocd_version is match('^v3[.][0-9]+[.][0-9]+$')
+          - argocd_version[1:] is version(argo_image.stdout.split(':v')[-1], '>=')
+          - argocd_manifest_sha256 is match('^[a-f0-9]{64}$')
+
+    - name: Render the release in a disposable directory on the controller
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      block:
+        - name: Create a private build directory
+          ansible.builtin.tempfile:
+            state: directory
+          register: render_dir
+          changed_when: false
+
+        - name: Verify the upstream release before rendering
+          ansible.builtin.get_url:
+            url: https://raw.githubusercontent.com/argoproj/argo-cd/{{ argocd_version }}/manifests/install.yaml
+            checksum: "sha256:{{ argocd_manifest_sha256 }}"
+            dest: "{{ render_dir.path }}/install.yaml"
+            mode: "0600"
+          changed_when: false
+
+        - name: Add the existing-cluster overlay
+          ansible.builtin.copy:
+            src: kustomization.yaml
+            dest: "{{ render_dir.path }}/kustomization.yaml"
+            mode: "0600"
+          changed_when: false
+
+        - name: Render the upgrade without secrets and site-owned resources
+          ansible.builtin.command: kubectl kustomize {{ render_dir.path }}
+          register: rendered
+          changed_when: false
+          no_log: true
+      always:
+        - name: Remove the build directory
+          ansible.builtin.file:
+            path: "{{ render_dir.path }}"
+            state: absent
+          when: render_dir.path is defined
+          changed_when: false
+
+    - name: Compare the release with the API server before applying
+      ansible.builtin.command:
+        cmd: "{{ kubectl_argo }} diff --server-side --field-manager=kubectl -f -"
+        stdin: "{{ rendered.stdout }}"
+      register: argo_diff
+      check_mode: false
+      changed_when: argo_diff.rc == 1
+      failed_when: argo_diff.rc not in [0, 1]
+      no_log: true
+
+    - name: Apply only the reviewed resources without taking over conflicting fields
+      ansible.builtin.command:
+        cmd: "{{ kubectl_argo }} apply --server-side --field-manager=kubectl -o name -f -"
+        stdin: "{{ rendered.stdout }}"
+      when: not ansible_check_mode and argo_diff.rc == 1
+      changed_when: true
+      no_log: true
+
+    - name: Wait for all Argo CD controllers and supporting services
+      ansible.builtin.command: >-
+        /usr/local/bin/k3s kubectl -n argocd rollout status {{ item }} --timeout=300s
+      loop:
+        - deployment/argocd-redis
+        - deployment/argocd-dex-server
+        - deployment/argocd-applicationset-controller
+        - deployment/argocd-notifications-controller
+        - deployment/argocd-repo-server
+        - deployment/argocd-server
+        - statefulset/argocd-application-controller
+      changed_when: false
+      check_mode: false

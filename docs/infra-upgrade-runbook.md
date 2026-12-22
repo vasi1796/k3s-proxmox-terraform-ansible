@@ -56,14 +56,37 @@ python3 -m unittest discover -s tests -v
 
 The fixtures run in the existing lint job with no live credentials. For a new controller platform, review [platform checksums](https://developer.hashicorp.com/terraform/cli/commands/providers/lock) separately and retain the provider pins.
 
-## 2. Proxmox VE 8.3 → 9.x
+## 2. Proxmox VE 8.4 preparation and the upgrade to 9.x
 
-Proxmox VE 8 reached end of life on 31 August 2026. Defer these operations until the state migration and the host upgrade have each been separately approved.
+Proxmox VE 8 reached end of life on 31 August 2026. Obtain separate approvals for state migration and the host upgrade before proceeding with changes. Keep K3s upgrades in a separate window. Record node identities, command output and sign-off privately.
 
-1. Update to the latest 8.4: `apt update && apt full-upgrade`.
-2. Run `pve8to9 --full` and fix every warning.
-3. Follow the official "Upgrade from 8 to 9" guide (Debian 12 → 13 repos).
-4. Recheck only reconciled modules against authoritative state. Stop on unexplained drift.
+### Check readiness on every 8.x host
+
+Run these queries as an administrator. Use the cluster commands only on clustered installations.
+
+```sh
+pveversion -v
+pvecm status
+ha-manager status
+pvesm status
+pve8to9 --full
+```
+
+Read the **FAILURES** and **WARNINGS** totals and the individual findings. The checker can exit successfully with failures. Repeat it after each correction and before changing repositories. Use the following decision points.
+
+| Check | Proceed when |
+| --- | --- |
+| Membership and HA | All expected members are healthy, the cluster can retain quorum with the target offline, and the HA plan accounts for its guests. A quorate cluster can still lack a spare vote. Stop if a member is offline. Resolve membership separately and avoid overriding expected votes. |
+| Recovery | Verify recent restorable backups for the workloads being kept, console access independent of the host network and a recovery path for storage. Agree downtime for guests that cannot migrate. |
+| Packages and storage | All hosts have the latest available 8.4 packages from their verified Bookworm sources. Resolve any Ceph finding using the actual storage topology and the official upgrade guide. An installed client library alone does not establish local Ceph use. |
+| Boot | Identify the active [bootloader](https://pve.proxmox.com/wiki/Host_Bootloader) and its managed partitions before changing packages. For conventional UEFI GRUB, check the persistent EFI mount and the path used by firmware, including any fallback loader. Check CPU-specific microcode where applicable. |
+| Reboot and workloads | After boot changes, confirm a supervised boot on 8.4 and healthy storage, networking, HA and guests before proceeding. Resolve all checker failures. Review each warning and migrate or gracefully stop guests on the target before its upgrade. |
+
+### Upgrade one host at a time
+
+After separate approval, follow the official [Proxmox VE 8 to 9 guide](https://pve.proxmox.com/wiki/Upgrade_from_8_to_9) for the Bookworm to Trixie transition. Check quorum, HA and available storage again before taking any host out of service. Keep the other nodes healthy and pause unrelated provisioning.
+
+After each reboot, verify the running kernel and package versions, cluster membership, storage, bridges and guest health. Stop on any regression. Resume provisioning only after rechecking reconciled modules against authoritative state. Investigate unexplained drift before applying anything.
 
 ## 3. Rolling K3s and Argo CD upgrades
 

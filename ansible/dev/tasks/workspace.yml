@@ -1,0 +1,105 @@
+---
+- name: Inspect the starter's project path without following links
+  ansible.builtin.stat:
+    path: "{{ dev_home }}/src"
+    follow: false
+    get_checksum: false
+  register: dev_src
+
+- name: Preserve existing projects and unrelated links
+  ansible.builtin.assert:
+    that:
+      - not dev_src.stat.exists or dev_src.stat.lnk_source | default('') == dev_home + '/projects'
+    fail_msg: Review ~/src before linking it to ~/projects.
+
+- name: Prepare the private working directory as dev
+  ansible.builtin.file:
+    state: directory
+    path: "{{ dev_home }}/projects"
+    mode: '0700'
+
+- name: Point the project starter at the Rex workspace
+  ansible.builtin.file:
+    src: projects
+    dest: "{{ dev_home }}/src"
+    state: link
+  when: not dev_src.stat.exists
+
+- name: Expose user tools before the non-interactive Bash guard
+  ansible.builtin.lineinfile:
+    path: "{{ dev_home }}/.bashrc"
+    line: 'export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"'
+    insertbefore: BOF
+
+- name: Activate mise for interactive shells
+  ansible.builtin.lineinfile:
+    path: "{{ dev_home }}/.bashrc"
+    line: 'eval "$(mise activate bash)"'
+
+- name: Configure pinned per-user CLI tools
+  vars:
+    node_release: "24.24.0"
+    codex_release: "0.179.0"
+  module_defaults:
+    ansible.builtin.command:
+      chdir: "{{ dev_home }}"
+  block:
+    - name: Check Node from the user shims
+      ansible.builtin.command: "{{ dev_home }}/.local/share/mise/shims/node --version"
+      register: dev_node
+      changed_when: false
+      failed_when: false
+
+    - name: Select the reviewed Node release
+      ansible.builtin.command: "mise use --global node@{{ node_release }}"
+      environment:
+        MISE_YES: '1'
+      when: dev_node.rc != 0 or dev_node.stdout | default('') != 'v' + node_release
+      changed_when: true
+
+    - name: Check the user installation of Codex
+      ansible.builtin.command: "{{ dev_home }}/.local/bin/codex --version"
+      register: dev_codex
+      changed_when: false
+      failed_when: false
+
+    - name: Install the reviewed Codex CLI without package scripts
+      ansible.builtin.command: >-
+        {{ dev_home }}/.local/share/mise/shims/npm install --global --prefix {{ dev_home }}/.local
+        --no-audit --no-fund --ignore-scripts @openai/codex@{{ codex_release }}
+      when: dev_codex.rc != 0 or dev_codex.stdout | default('') != 'codex-cli ' + codex_release
+      changed_when: true
+
+    - name: Verify both CLI versions on the Rex path
+      ansible.builtin.command: "{{ item.command }}"
+      register: dev_version
+      changed_when: false
+      failed_when: dev_version.rc != 0 or dev_version.stdout != item.expected
+      loop:
+        - {command: node --version, expected: "v{{ node_release }}"}
+        - {command: codex --version, expected: "codex-cli {{ codex_release }}"}
+
+- name: Install reviewed Codex guidance when requested
+  ansible.builtin.import_tasks: dotfiles.yml
+  vars:
+    dev_bundle_dir: "{{ dev_home }}/.local/share/dotfiles/{{ dev_dotfiles_sha256 }}"
+  when: dev_dotfiles_archive is defined
+
+- name: Configure embedded Tailscale only on explicit request
+  when: dev_tailnet_hostname is defined
+  block:
+    - name: Prepare the personal Rex drop-in directory
+      ansible.builtin.file:
+        path: "{{ dev_home }}/.config/systemd/user/rex.service.d"
+        state: directory
+        mode: '0700'
+
+    - name: Persist the tool path and tailnet name without enrolling a device
+      ansible.builtin.copy:
+        dest: "{{ dev_home }}/.config/systemd/user/rex.service.d/remote.conf"
+        mode: '0600'
+        content: |
+          [Service]
+          Environment=PATH={{ dev_path }}
+          ExecStart=
+          ExecStart=/usr/bin/rex server run --log-format text --tailscale --tailscale-hostname {{ dev_tailnet_hostname }}

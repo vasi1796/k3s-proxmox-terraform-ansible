@@ -65,3 +65,10 @@ variable "disk_gib" {
     error_message = "The source template has a 16 GiB disk. It cannot be shrunk."
   }
 }
+
+variable "scoped_token" {
+  description = "Skip the provider's root permission probe only for a privilege-separated token with per-path ACLs."
+  type        = bool
+  default     = false
+  nullable    = false
+}

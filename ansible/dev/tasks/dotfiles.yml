@@ -1,0 +1,47 @@
+---
+- name: Isolate each reviewed bundle by digest
+  ansible.builtin.file:
+    path: "{{ dev_bundle_dir }}"
+    state: directory
+    mode: '0700'
+
+- name: Stage only the exported guidance
+  ansible.builtin.copy:
+    src: "{{ dev_dotfiles_archive }}"
+    dest: "{{ dev_bundle_dir }}/bundle.zip"
+    mode: '0600'
+
+- name: Calculate the uploaded archive digest
+  ansible.builtin.stat:
+    path: "{{ dev_bundle_dir }}/bundle.zip"
+    checksum_algorithm: sha256
+  register: dev_archive
+
+- name: Refuse a different archive before extraction
+  ansible.builtin.assert:
+    that: dev_archive.stat.checksum == dev_dotfiles_sha256
+
+- name: Unpack the reviewed installer and shared guidance
+  ansible.builtin.unarchive:
+    src: "{{ dev_bundle_dir }}/bundle.zip"
+    remote_src: true
+    dest: "{{ dev_bundle_dir }}"
+
+- name: Check for conflicts before installing any links
+  ansible.builtin.command: ./install.sh --dry-run --agent codex
+  args:
+    chdir: "{{ dev_bundle_dir }}"
+  changed_when: false
+
+- name: Link missing Codex guidance
+  ansible.builtin.command: ./install.sh --install --agent codex
+  args:
+    chdir: "{{ dev_bundle_dir }}"
+  register: dev_install
+  changed_when: "'Missing:' in dev_install.stdout"
+
+- name: Verify installed guidance
+  ansible.builtin.command: ./install.sh --check --agent codex
+  args:
+    chdir: "{{ dev_bundle_dir }}"
+  changed_when: false

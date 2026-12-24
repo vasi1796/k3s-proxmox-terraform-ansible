@@ -10,8 +10,10 @@ terraform {
 
 # Supply PM_API_TOKEN_ID and PM_API_TOKEN_SECRET only for authorised live runs.
 provider "proxmox" {
-  pm_api_url      = "https://${var.pm_host}:8006/api2/json"
-  pm_tls_insecure = false
-  pm_parallel     = 1
-  pm_timeout      = 600
+  # The optional preflight at / checks the parent user, not per-path token ACLs.
+  pm_minimum_permission_check = !var.scoped_token
+  pm_api_url                  = "https://${var.pm_host}:8006/api2/json"
+  pm_tls_insecure             = false
+  pm_parallel                 = 1
+  pm_timeout                  = 600
 }

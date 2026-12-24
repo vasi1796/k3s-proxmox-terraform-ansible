@@ -58,20 +58,28 @@ guest_id            = 212
 template_id         = 9002
 bridge              = "vmbr0"
 storage             = "example-ssd"
+disk_gib            = 24
+scoped_token        = true
 operator_public_key = "REPLACE_WITH_ONE_OPENSSH_PUBLIC_KEY"
 ```
+
+The small-pool build selects **24 GiB** explicitly. Omitting `disk_gib` still requests 64 GiB. Keep the current size when adopting an existing guest and budget for ZFS reservations, the cloud-init disk and free space after cloning. Never try to shrink a live disk.
+
+`scoped_token` defaults to false. Select true only for a privilege-separated token. Telmate 3.0.2-rc10 otherwise probes the parent user at `/`. Skipping that probe leaves TLS and the API's permission checks in place. Verify the effective rights of both token and parent on the target paths. Include read access for node, user listing and HA status, clone access on the template, VM administration on the selected guest ID and allocation/use on the selected storage and bridge. A failed read after a clone can leave a real guest and tainted state. Stop and compare inventory and state before retrying.
 
 Use a restricted Proxmox identity, with explicit permissions to clone the source and create and manage this guest on the intended storage and bridge. Supply `PM_API_TOKEN_ID` and `PM_API_TOKEN_SECRET` through the operator's session only. Do not persist them in the guest, state inputs or shell history.
 
 ```sh
 cd terraform_dev
-terraform init
+terraform init -lockfile=readonly
 terraform validate
 terraform test
 terraform plan -var-file="$DEV_INPUTS"
 ```
 
 Expect one creation on the first plan and no replacements, updates or deletions. Review the name, ID, storage, bridge, disk, 2 cores and 6144 MiB RAM. After an approved creation verify the actual disk placement and size, that the guest has only the intended NIC, and that a second plan is empty. A mocked test cannot validate hypervisor permissions, placement or boot. Recheck capacity and storage before any apply. The separate K3s root may still propose unrelated changes.
+
+For a controller that used local overrides, protect the existing state and inputs first. Stage the new module alongside that state, keep the selected disk size and set `scoped_token` explicitly. Move the old permission and startup overrides out of the active directory. The module now declares the single default `startup_shutdown` block that Proxmox returns. Rehearse with the same state and require an empty plan. Stop on drift. Revoke temporary token access and remove temporary grants after use.
 
 ## Guest configuration
 
@@ -82,17 +90,40 @@ Use the Debian image's default bootstrap account, `debian`. Proxmox 8 emits the 
 dev-box.example.invalid
 ```
 
+For a local-only server, omit the tailnet name. For embedded Tailscale, add the following to a private YAML file. Save the approved hostname and options across runs. Omitting a setting on a later run leaves an existing drop-in or guidance in place.
+
+```yaml
+expected_hostname: dev-box
+dev_tailnet_hostname: dev-box
+```
+
 ```sh
 cd ansible/dev
-ansible-playbook -i "$DEV_INVENTORY" site.yml -e expected_hostname=dev-box
+ansible-playbook -i "$DEV_INVENTORY" site.yml -e "@$DEV_OPTIONS"
 ```
 
 Run it twice. The second recap should show zero changes. The first run needs access to Debian, the [Rex package repository](https://www.superlogical.com/rex/docs/linux/installation) and the pinned [mise release](https://github.com/jdx/mise/releases/tag/v2026.12.14). Review upstream signatures or published digests before changing pins.
 
-On the disposable Debian clone, a mismatched hostname stopped before any changes. The valid run completed 17 tasks, with ten changes on the first run and zero on the second. After a cold boot the personal Rex process was running before any development login. The system-wide Rex services and sockets were inactive. Both personal accounts had private home directories and neither could elevate via passwordless sudo. Recheck these properties on the permanent guest.
+The user tasks set up `~/projects` and a `~/src` alias, expose mise shims to SSH and Rex, select Node 24.24.0 and install Codex 0.179.0 under `~/.local` with package scripts disabled. Allow access to the Node distribution and npm registries. Resolve a pre-existing unrelated `~/src` manually. An existing Rex process keeps its current arguments until the next restart. Check the unit with `systemctl --user cat rex.service` as `dev`. Arrange independent SSH access and a session break before a restart.
+
+On the disposable Debian clone **before adding the user tools**, a mismatched hostname stopped before any changes. The valid run completed 17 tasks, with ten changes on the first run and zero on the second. After a cold boot the personal Rex process was running before any development login. The system-wide Rex services and sockets were inactive. Both personal accounts had private home directories and neither could elevate via passwordless sudo. Recheck these properties on the permanent guest.
 
 - Use `debian` for guest administration only.
 - Use `dev` for the personal Rex server, projects and agents. Keep previews on loopback and use Rex forwarding.
 - Reserve `infra` for infrastructure work. Grant it a distinct login separately when needed. The playbook grants neither account sudo or Docker access and supplies no credentials.
 
-Keep Rex enrolment, the restricted tailnet policy, reviewed dotfiles checkout and agent sign-ins separate from the machine image. Test mobile access with the laptop offline, preview a private project, and confirm recovery access before moving sessions. Retain the original environment until the replacement passes. Avoid placing cluster-admin credentials or unrestricted Proxmox tokens in coding sessions.
+### Optional Codex guidance
+
+From a trusted dotfiles checkout, inspect a pinned commit and export just the installer, shared rules and doctor script. Use a private directory outside the checkout. The installer must support `--dry-run`, `--install` and `--check` with `--agent codex`. Omit both archive settings to skip this step.
+
+```sh
+umask 077
+git archive --format=zip --output="$BUNDLE" "$REVISION" install.sh shared scripts/doctor.sh
+shasum -a 256 "$BUNDLE"
+```
+
+Add `dev_dotfiles_archive` (absolute controller path) and `dev_dotfiles_sha256` (the 64 hex digits) to `$DEV_OPTIONS` before running the play. The guest verifies the digest before extraction and runs the installer as `dev`. A checksum establishes integrity only. Review the code before trusting it. If existing links point to another installation, keep that installation or use its own reviewed uninstall procedure before switching. Never bundle a home directory, authentication cache or project instructions.
+
+### Personal handover
+
+Review the tailnet policy before enrolment. Log in and pair Rex as `dev`, then sign into GitHub and Codex privately. Test mobile access with the laptop offline, preview a private project, and confirm recovery access before moving sessions. Retain the original environment until the replacement passes. Avoid placing cluster-admin credentials or unrestricted Proxmox tokens in coding sessions.

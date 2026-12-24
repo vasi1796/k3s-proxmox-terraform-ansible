@@ -18,6 +18,9 @@ resource "proxmox_vm_qemu" "dev" {
   memory                 = var.memory_mib
   balloon                = var.memory_mib
 
+  # Telmate reads the Proxmox defaults back as one block after cloning.
+  startup_shutdown {}
+
   cpu {
     cores = var.cores
     type  = "host"

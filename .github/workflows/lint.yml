@@ -47,6 +47,7 @@ jobs:
           for project in ansible/k3s ansible/debian; do
             (cd "$project" && ansible-config dump | grep '^HOST_KEY_CHECKING.* = True$')
           done
+          python3 tests/dev_workspace.py
           ansible-playbook -i localhost, tests/access.yml
           ansible-playbook -i localhost, tests/upgrade.yml
           (cd ansible/k3s && ansible-playbook --syntax-check site.yml upgrade.yml upgrade-argocd.yml)

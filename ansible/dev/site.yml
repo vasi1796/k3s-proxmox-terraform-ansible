@@ -5,6 +5,8 @@
   gather_facts: true
   any_errors_fatal: true
   vars:
+    dev_home: /home/dev
+    dev_path: "{{ dev_home }}/.local/bin:{{ dev_home }}/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin"
     mise_version: "2026.12.14"
     mise_checksum: sha256:84f22ab67d913ff12e98d6275c0a5aa4d11bcfa6cd2e55deda364982575c336a
   pre_tasks:
@@ -19,6 +21,9 @@
           - ansible_facts['architecture'] == 'x86_64'
           - ansible_facts['virtualization_role'] == 'guest'
           - ansible_facts['virtualization_type'] in ['kvm', 'qemu']
+    - name: Validate optional configuration before changing the guest
+      ansible.builtin.import_tasks: tasks/validate.yml
+
     - name: Discover local groups and accounts
       ansible.builtin.getent:
         database: "{{ item }}"
@@ -110,13 +115,6 @@
             checksum: "{{ mise_checksum }}"
             mode: '0755'
 
-        - name: Prepare the dev-only working directory
-          ansible.builtin.file:
-            state: directory
-            path: /home/dev/projects
-            owner: dev
-            mode: '0700'
-
         - name: Look up the development account
           ansible.builtin.getent:
             database: passwd
@@ -132,13 +130,21 @@
             path: "/run/user/{{ ansible_facts.getent_passwd.dev[1] }}/bus"
             timeout: 30
 
-    - name: Start only the personal Rex user service
+    - name: Set up the development account without operator privileges
       become: true
       become_user: dev
       environment:
+        HOME: "{{ dev_home }}"
+        PATH: "{{ dev_path }}"
         XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.getent_passwd.dev[1] }}"
-      ansible.builtin.systemd_service:
-        name: rex.service
-        scope: user
-        enabled: true
-        state: started
+      block:
+        - name: Prepare development tools and remote access
+          ansible.builtin.import_tasks: tasks/workspace.yml
+
+        - name: Start only the personal Rex user service
+          ansible.builtin.systemd_service:
+            name: rex.service
+            scope: user
+            daemon_reload: true
+            enabled: true
+            state: started

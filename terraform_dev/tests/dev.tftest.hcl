@@ -52,3 +52,22 @@ run "reject_shrinking" {
   variables { disk_gib = 8 }
   expect_failures = [var.disk_gib]
 }
+
+run "small_pool_with_scoped_token" {
+  command = plan
+
+  variables {
+    disk_gib     = 24
+    scoped_token = true
+  }
+
+  assert {
+    condition = (
+      proxmox_vm_qemu.dev.disks[0].scsi[0].scsi0[0].disk[0].size == "24G" &&
+      proxmox_vm_qemu.dev.disks[0].ide[0].ide2[0].cloudinit[0].storage == var.storage &&
+      length(proxmox_vm_qemu.dev.startup_shutdown) == 1 &&
+      proxmox_vm_qemu.dev.start_at_node_boot && !proxmox_vm_qemu.dev.automatic_reboot
+    )
+    error_message = "Keep the selected disk size and the default Proxmox startup block without enabling reboots."
+  }
+}

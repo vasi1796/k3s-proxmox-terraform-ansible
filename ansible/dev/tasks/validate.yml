@@ -1,0 +1,14 @@
+---
+- name: Require a single DNS label for embedded Tailscale
+  ansible.builtin.assert:
+    that:
+      - dev_tailnet_hostname is string
+      - dev_tailnet_hostname is match('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\Z')
+  when: dev_tailnet_hostname is defined
+
+- name: Require a reviewed dotfiles archive and its digest together
+  ansible.builtin.assert:
+    that:
+      - dev_dotfiles_archive is defined and dev_dotfiles_archive is abs
+      - dev_dotfiles_sha256 is defined and dev_dotfiles_sha256 is match('^[a-f0-9]{64}\Z')
+  when: dev_dotfiles_archive is defined or dev_dotfiles_sha256 is defined

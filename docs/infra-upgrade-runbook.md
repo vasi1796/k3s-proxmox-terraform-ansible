@@ -19,6 +19,8 @@ python3 scripts/rehearse_k3s.py \
   --ca /private/k3s/cluster-ca.pem
 ```
 
+For the [learning cluster](../README.md#learning-cluster-memory), append `--learning` to that command. This reads the tracked memory profile after the private inputs. It matches a cluster **already** resized to 4096/2048/2048 MiB. Rehearsal still rejects a proposed resize. Omit the flag for other configurations.
+
 The helper derives [import blocks](https://developer.hashicorp.com/terraform/language/block/import) from validated state addresses. The state stays on the controller. The container receives the blocks on stdin and individual read-only mounts for the module, private variables and CA. It uses an empty memory-backed directory, no backend, a read-only provider lock file and verified TLS. It runs init, plan and show. The plan and provider logs disappear when the container exits. Docker may cache the pinned Terraform image.
 
 [Terraform's JSON output](https://developer.hashicorp.com/terraform/cli/commands/show) can contain plaintext secrets. The helper processes it in memory, reporting only resource addresses, actions and changed field names. Keep debug logging off and raw plans out of CI.

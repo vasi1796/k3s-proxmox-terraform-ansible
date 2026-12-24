@@ -67,3 +67,24 @@ run "reject_inventory_directives" {
   }
   expect_failures = [var.worker_ips]
 }
+
+run "learning_cluster_memory" {
+  command = plan
+
+  variables {
+    num_k3s_masters_mem = jsondecode(file("learning.tfvars.json")).num_k3s_masters_mem
+    num_k3s_nodes_mem   = jsondecode(file("learning.tfvars.json")).num_k3s_nodes_mem
+  }
+
+  assert {
+    condition = (
+      proxmox_vm_qemu.proxmox_vm_master[0].memory == 4096 &&
+      proxmox_vm_qemu.proxmox_vm_master[0].balloon == 4096 &&
+      proxmox_vm_qemu.proxmox_vm_workers[0].memory == 2048 &&
+      proxmox_vm_qemu.proxmox_vm_workers[0].balloon == 2048 &&
+      proxmox_vm_qemu.proxmox_vm_workers[1].memory == 2048 &&
+      proxmox_vm_qemu.proxmox_vm_workers[1].balloon == 2048
+    )
+    error_message = "The learning cluster needs 4 GiB on the master and 2 GiB on each worker with fixed balloon minima."
+  }
+}

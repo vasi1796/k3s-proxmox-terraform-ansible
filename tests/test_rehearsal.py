@@ -140,7 +140,7 @@ class RehearsalTests(unittest.TestCase):
     @patch("subprocess.run")
     def test_only_allowlisted_read_only_inputs_and_ephemeral_execution(self, run, inspect):
         sample = Path(__file__)
-        args = SimpleNamespace(ca=sample, variables=sample)
+        args = SimpleNamespace(ca=sample, variables=sample, learning=False)
         run.return_value = subprocess.CompletedProcess([], 0, stdout=json.dumps(self.plan))
         check.run(args, self.expected)
         cmd = run.call_args.args[0]
@@ -151,10 +151,21 @@ class RehearsalTests(unittest.TestCase):
         self.assertIn("--read-only", cmd)
         self.assertIn("--log-driver=none", cmd)
         self.assertIn("--tmpfs", cmd)
-        self.assertIn("-var=pm_tls_insecure=false", cmd[-1])
-        self.assertIn("-lockfile=readonly", cmd[-1])
-        self.assertNotRegex(cmd[-1], r"terraform (apply|destroy|import|state)")
+        script = cmd[cmd.index("-ec") + 1]
+        self.assertIn("-var=pm_tls_insecure=false", script)
+        self.assertIn("-lockfile=readonly", script)
+        self.assertNotRegex(script, r"terraform (apply|destroy|import|state)")
+        self.assertFalse(any("learning.tfvars.json" in arg for arg in cmd))
+        args.learning = True
+        check.run(args, self.expected)
+        preview = run.call_args.args[0]
+        self.assertEqual(preview[-3:], [script, "rehearse", "-var-file=learning.tfvars.json"])
+        self.assertEqual(json.loads((check.ROOT / "terraform/learning.tfvars.json").read_text()), {
+            "num_k3s_masters_mem": "4096", "num_k3s_nodes_mem": "2048",
+        })
+        self.assertTrue(any(arg.endswith(",dst=/src/terraform/learning.tfvars.json,readonly") for arg in preview))
+        self.assertIn('-var-file=/inputs/inputs.tfvars "$@" -var=pm_tls_insecure=false', script)
         inspect.return_value = "ssh://example.invalid"
         with self.assertRaises(check.Stop):
             check.run(args, self.expected)
-        run.assert_called_once()
+        self.assertEqual(run.call_count, 2)

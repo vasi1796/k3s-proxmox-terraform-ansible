@@ -30,6 +30,16 @@ terraform -chdir=terraform plan -var-file=variables.tfvars
 terraform -chdir=terraform apply -var-file=variables.tfvars
 ```
 
+### Learning cluster memory
+
+For one master and two workers, [the optional learning profile](terraform/learning.tfvars.json) sets 4096 MiB on the master and 2048 MiB per worker (8 GiB total). Each balloon minimum equals its guest's RAM. Guest counts and placement still come from your inputs. Keep private settings in the first file. Pass the profile **last** to override older memory values.
+
+```sh
+terraform -chdir=terraform plan -var-file=variables.tfvars -var-file=learning.tfvars.json
+```
+
+Use the same file order for every subsequent plan and any separately approved apply. For existing guests [rehearse imports](docs/infra-upgrade-runbook.md) with `--learning` first. Stop if a resized cluster still shows memory or balloon changes.
+
 ### Ansible setup
 
 Terraform leaves `ansible/k3s/inventory/my-cluster/` under operator control. After provisioning, preview the configured addresses from state in a separate file. This output contains no SSH key paths. The legacy `pvt_key` variable is accepted and unused.

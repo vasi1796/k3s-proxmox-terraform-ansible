@@ -27,7 +27,7 @@ cd /work/terraform
 cat > import.tf
 terraform init -input=false -lockfile=readonly -backend=false >/tmp/init 2>&1 || exit 31
 export SSL_CERT_FILE=/inputs/ca.pem
-terraform plan -input=false -var-file=/inputs/inputs.tfvars -var=pm_tls_insecure=false \
+terraform plan -input=false -var-file=/inputs/inputs.tfvars "$@" -var=pm_tls_insecure=false \
     -out=/work/plan >/tmp/plan 2>&1 || exit 32
 terraform show -json /work/plan 2>/tmp/show || exit 33
 """
@@ -158,11 +158,15 @@ def run(args, expected):
            "-e", "CHECKPOINT_DISABLE=1", "-e", "TF_IN_AUTOMATION=1", "-e", "HOME=/work"]
     files = {"/src/" + name: ROOT / name for name in FILES}
     files.update({"/inputs/ca.pem": args.ca, "/inputs/inputs.tfvars": args.variables})
+    if args.learning:
+        files["/src/terraform/learning.tfvars.json"] = ROOT / "terraform/learning.tfvars.json"
     for dest, path in files.items():
         require(path.is_file() and not path.is_symlink() and "," not in str(path.resolve()),
                 "Use regular input files with comma-free paths")
         cmd += ["--mount", f"type=bind,src={path.resolve()},dst={dest},readonly"]
-    cmd += ["--entrypoint", "/bin/sh", IMAGE, "-ec", REHEARSE]
+    cmd += ["--entrypoint", "/bin/sh", IMAGE, "-ec", REHEARSE, "rehearse"]
+    if args.learning:
+        cmd.append("-var-file=learning.tfvars.json")
     env = os.environ.copy()
     env.pop("DOCKER_CONTEXT", None)
     result = subprocess.run(cmd, input=imports(expected).encode(), capture_output=True, env=env)
@@ -177,6 +181,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("state", "variables", "ca"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--learning", action="store_true",
+                        help="Override private memory inputs with the learning cluster sizes")
     args = parser.parse_args()
     try:
         with args.state.open("rb") as source:

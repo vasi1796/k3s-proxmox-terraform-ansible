@@ -16,10 +16,12 @@ terraform {
 }
 
 provider "proxmox" {
-  pm_api_url      = "https://${var.pm_host}:8006/api2/json"
-  pm_user         = var.pm_user
-  pm_password     = var.pm_password
-  pm_tls_insecure = false
-  pm_parallel     = 10
-  pm_timeout      = 600
+  pm_api_url          = "https://${var.pm_host}:8006/api2/json"
+  pm_api_token_id     = var.pm_api_token_id
+  pm_api_token_secret = var.pm_api_token_secret
+  # The Telmate preflight checks the parent account at /, not the token's VM paths.
+  pm_minimum_permission_check = false
+  pm_tls_insecure             = false
+  pm_parallel                 = 10
+  pm_timeout                  = 600
 }

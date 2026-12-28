@@ -1,14 +1,25 @@
-variable "pm_user" {
-  description = "The username for the proxmox user"
+variable "pm_api_token_id" {
+  description = "Full ID of the scoped Proxmox token for this module."
   type        = string
-  sensitive   = false
-  default     = "tf_agent@pve"
+  nullable    = false
 
+  validation {
+    condition     = can(regex("^[^@![:space:]]+@[^@![:space:]]+![A-Za-z][A-Za-z0-9._-]+$", var.pm_api_token_id))
+    error_message = "Use a token ID in user@realm!token form."
+  }
 }
-variable "pm_password" {
-  description = "The password for the proxmox user"
+
+variable "pm_api_token_secret" {
+  description = "Proxmox API token secret supplied only for this run."
   type        = string
   sensitive   = true
+  ephemeral   = true
+  nullable    = false
+
+  validation {
+    condition     = trimspace(var.pm_api_token_secret) != ""
+    error_message = "Supply a non-empty Proxmox token secret."
+  }
 }
 
 variable "pm_tls_insecure" {

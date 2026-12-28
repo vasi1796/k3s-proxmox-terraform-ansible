@@ -11,6 +11,14 @@
     expected: "server: https://192.0.2.10:6443"
     k3s_kubeconfig: "{{ scratch.path }}/private/config"
   tasks:
+    - name: Keep the Argo CD server internal on a fresh install
+      ansible.builtin.assert:
+        that:
+          - inventory_defaults.argocd_service_type == 'ClusterIP'
+      vars:
+        inventory_defaults: "{{ lookup('file', '../ansible/k3s/inventory/' ~ item ~ '/group_vars/all.yml') | from_yaml }}"
+      loop: [my-cluster, sample]
+
     - name: Register an in-memory server without connecting to it
       ansible.builtin.add_host:
         name: fixture.invalid

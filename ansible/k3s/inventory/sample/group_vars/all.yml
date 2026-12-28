@@ -14,6 +14,6 @@ argocd: true
 # before applying it to an existing cluster.
 argocd_version: v3.6.7
 argocd_manifest_sha256: d66136c93d0bb5af563e5dc784dfdf1276e13a2e2dbcd559454c84ebebcfbb04
-argocd_service_type: LoadBalancer
+argocd_service_type: ClusterIP
 dns_servers: []
 helm_version: v4.3.3

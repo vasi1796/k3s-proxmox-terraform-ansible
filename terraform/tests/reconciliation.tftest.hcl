@@ -4,8 +4,8 @@ mock_provider "local" {}
 variables {
   pm_host             = "hypervisor.example.invalid"
   pm_node_name        = "test-node"
-  pm_user             = "fixture"
-  pm_password         = "synthetic"
+  pm_api_token_id     = "fixture@pve!plan"
+  pm_api_token_secret = "synthetic"
   pvt_key             = "/unused"
   template_vm_name    = "fixture"
   num_k3s_masters     = 1

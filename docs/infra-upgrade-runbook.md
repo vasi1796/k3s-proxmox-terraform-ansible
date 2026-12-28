@@ -6,6 +6,14 @@ The first step is a read-only rehearsal for the K3s module. It works with the le
 
 Before any later migration, agree a maintenance window, suspend other writers, verify recoverable VM and datastore backups and keep a protected copy of the authoritative state, its lineage and serial, the matching configuration and lock file. Check the controller kubeconfig separately. A rehearsal cannot validate a restore.
 
+### Terraform API access
+
+For `terraform` and `terraform_debian`, replace legacy `pm_user` and `pm_password` inputs with `pm_api_token_id` (the full `user@realm!token` ID) and `pm_api_token_secret`. Keep each module's inputs in a separate private file outside Git. Give only the owner read and write access. The secret is an ephemeral Terraform variable. Supply it again when applying a saved plan. Keep provider logging off and protect plans and state as sensitive.
+
+For read-only plans, use a service account without a password and expiring privilege-separated tokens. Grant the parent `VM.Audit` on the verified VM paths and give each token that same privilege only on its own guests. No grant at the datacentre root is needed. The pinned provider's optional root permission probe is disabled because it cannot check these per-guest grants. Proxmox still enforces permissions on every request.
+
+Before expiry, issue a replacement on the same paths, check the guest list and access to one authorised and one excluded VM through verified TLS, then retire the previous token. Recheck ownership before reusing a VM ID. For a separately authorised change, use a short-lived token and only the additional permissions that change needs. Retire temporary grants afterwards. Do not restore administrator access for a failed plan.
+
 ## 1. Rehearse the K3s imports
 
 The helper is intentionally limited to this module's single master and two workers, each with one NIC and one SCSI data disk. First compare the legacy mapping with current Proxmox inventory, including node, VM ID, name, MAC, configured address and disk. Stop if a guest moved, an ID was reused or ownership is uncertain. A configured IP does not establish guest reachability.

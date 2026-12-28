@@ -35,11 +35,11 @@ No modules.
 | <a name="input_num_k3s_masters_mem"></a> [num\_k3s\_masters\_mem](#input\_num\_k3s\_masters\_mem) | n/a | `string` | `"4096"` | no |
 | <a name="input_num_k3s_nodes"></a> [num\_k3s\_nodes](#input\_num\_k3s\_nodes) | n/a | `number` | `2` | no |
 | <a name="input_num_k3s_nodes_mem"></a> [num\_k3s\_nodes\_mem](#input\_num\_k3s\_nodes\_mem) | n/a | `string` | `"4096"` | no |
+| <a name="input_pm_api_token_id"></a> [pm\_api\_token\_id](#input\_pm\_api\_token\_id) | Full ID of the scoped Proxmox token for this module. | `string` | n/a | yes |
+| <a name="input_pm_api_token_secret"></a> [pm\_api\_token\_secret](#input\_pm\_api\_token\_secret) | Proxmox API token secret supplied only for this run. | `string` | n/a | yes |
 | <a name="input_pm_host"></a> [pm\_host](#input\_pm\_host) | The hostname or IP of the proxmox server | `string` | n/a | yes |
 | <a name="input_pm_node_name"></a> [pm\_node\_name](#input\_pm\_node\_name) | name of the proxmox node to create the VMs on | `string` | `"pve"` | no |
-| <a name="input_pm_password"></a> [pm\_password](#input\_pm\_password) | The password for the proxmox user | `string` | n/a | yes |
 | <a name="input_pm_tls_insecure"></a> [pm\_tls\_insecure](#input\_pm\_tls\_insecure) | Compatibility input. TLS certificate verification is mandatory. | `bool` | `false` | no |
-| <a name="input_pm_user"></a> [pm\_user](#input\_pm\_user) | The username for the proxmox user | `string` | `"tf_agent@pve"` | no |
 | <a name="input_pvt_key"></a> [pvt\_key](#input\_pvt\_key) | Legacy input accepted for compatibility. Select the SSH key in Ansible. | `string` | `null` | no |
 | <a name="input_template_vm_name"></a> [template\_vm\_name](#input\_template\_vm\_name) | n/a | `any` | n/a | yes |
 | <a name="input_worker_ips"></a> [worker\_ips](#input\_worker\_ips) | List of ip addresses for worker nodes | `list(string)` | n/a | yes |

@@ -20,14 +20,16 @@ Before provisioning a new cluster, separately review the target network and SSH 
 
 For existing guests start with the [import rehearsal](docs/infra-upgrade-runbook.md). The following provisioning commands are for a new environment.
 
-Create a private `terraform/variables.tfvars` using the [module inputs](terraform/README.md). Keep it outside Git with mode `0600`. Set the template, node, guest counts, RAM and bare IPv4 addresses. Remove any legacy `pm_tls_insecure = true` entry. Verify the Proxmox CA through a trusted channel and make sure the controller trusts the certificate for the configured API host.
+Create a private variables file outside the checkout with mode `0600` using the [module inputs](terraform/README.md). Set `TF_INPUTS` to its absolute path. Set the template, node, guest counts, RAM and bare IPv4 addresses. Remove any legacy `pm_tls_insecure = true` entry. Verify the Proxmox CA through a trusted channel and make sure the controller trusts the certificate for the configured API host.
+
+The K3s and Debian modules each require a separate [scoped API token](docs/infra-upgrade-runbook.md#terraform-api-access). Do not reuse the retired administrator login. Read-only tokens support inspection. Provisioning requires a separate grant for the intended change.
 
 Run from the repository root. Review the plan before provisioning.
 
 ```sh
 terraform -chdir=terraform init -lockfile=readonly
-terraform -chdir=terraform plan -var-file=variables.tfvars
-terraform -chdir=terraform apply -var-file=variables.tfvars
+terraform -chdir=terraform plan -var-file="$TF_INPUTS"
+terraform -chdir=terraform apply -var-file="$TF_INPUTS"
 ```
 
 ### Learning cluster memory
@@ -35,7 +37,7 @@ terraform -chdir=terraform apply -var-file=variables.tfvars
 For one master and two workers, [the optional learning profile](terraform/learning.tfvars.json) sets 4096 MiB on the master and 2048 MiB per worker (8 GiB total). Each balloon minimum equals its guest's RAM. Guest counts and placement still come from your inputs. Keep private settings in the first file. Pass the profile **last** to override older memory values.
 
 ```sh
-terraform -chdir=terraform plan -var-file=variables.tfvars -var-file=learning.tfvars.json
+terraform -chdir=terraform plan -var-file="$TF_INPUTS" -var-file=learning.tfvars.json
 ```
 
 Use the same file order for every subsequent plan and any separately approved apply. For existing guests [rehearse imports](docs/infra-upgrade-runbook.md) with `--learning` first. Stop if a resized cluster still shows memory or balloon changes.
